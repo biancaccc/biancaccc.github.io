@@ -131,6 +131,53 @@
 			mistura(cx + i, cy + j, h, (1 - d) * (1 - d) * forca);
 		}
 	}
+	// luz somada (acende o que está embaixo, sem cobrir): um ponto e uma mancha oval suave
+	function somar(x, y, r, g, b, a) {
+		x = Math.round(x + DX); y = Math.round(y); if (x < 0 || y < 0 || x >= BW || y >= BH || a <= 0) return;
+		var k = y * BW + x, o = buf[k];
+		buf[k] = (255 << 24 | Math.min(255, ((o >> 16) & 255) + b * a) << 16 | Math.min(255, ((o >> 8) & 255) + g * a) << 8 | Math.min(255, (o & 255) + r * a)) >>> 0;
+	}
+	function luzOval(cx, cy, rx, ry, r, g, b, forca) {
+		for (var j = Math.floor(-ry); j <= ry; j++) for (var i = Math.floor(-rx); i <= rx; i++) {
+			var d = (i * i) / (rx * rx) + (j * j) / (ry * ry); if (d >= 1) continue;
+			somar(cx + i, cy + j, r, g, b, (1 - d) * (1 - d) * forca);
+		}
+	}
+	// a mesma luz, mas em pontilhado de pixel art (dois tons: cheio no meio, pontinhos na borda)
+	function luzPontos(cx, cy, rx, ry, r, g, b, forca) {
+		for (var j = Math.floor(-ry); j <= ry; j++) for (var i = Math.floor(-rx); i <= rx; i++) {
+			var d = (i * i) / (rx * rx) + (j * j) / (ry * ry); if (d >= 1) continue;
+			if (limiar(Math.round(cx + i), Math.round(cy + j)) < (1 - d) * 1.4) somar(cx + i, cy + j, r, g, b, forca * (d < 0.35 ? 0.8 : 0.5));
+		}
+	}
+	// o brilho em volta de tudo que é aceso (neons, janelas, telões): separa o que é claro, borra
+	// (três passadas de caixa, quase uma gaussiana) e soma de volta por cima
+	function bloom(p, lim, raio, forca, yChao) {
+		var w = p.w, h = p.h, n = w * h, c = [new Float32Array(n), new Float32Array(n), new Float32Array(n)], tmp = new Float32Array(Math.max(w, h));
+		for (var i = 0; i < n; i++) {
+			var o = p.d[i], r = o & 255, g = (o >> 8) & 255, b = (o >> 16) & 255, m = Math.max(r, g, b);
+			if (m <= lim) continue;
+			/* (o que é colorido brilha mais que o branco: assim neon acende e as paredes claras não estouram) */
+			var sat = (m - Math.min(r, g, b)) / m, k = (m - lim) / (255 - lim); k *= k * (0.08 + 0.92 * sat);
+			c[0][i] = r * k; c[1][i] = g * k; c[2][i] = b * k;
+		}
+		function caixa(a, ini, passo, cont) {
+			var s = 0, q = raio * 2 + 1;
+			for (var j = 0; j < cont; j++) tmp[j] = a[ini + j * passo];
+			for (j = -raio; j <= raio; j++) s += tmp[Math.max(0, Math.min(cont - 1, j))];
+			for (j = 0; j < cont; j++) {
+				a[ini + j * passo] = s / q;
+				s += tmp[Math.min(cont - 1, j + raio + 1)] - tmp[Math.max(0, j - raio)];
+			}
+		}
+		c.forEach(function (a) { for (var vez = 0; vez < 3; vez++) { for (var y = 0; y < h; y++) caixa(a, y * w, 1, w); for (var x = 0; x < w; x++) caixa(a, x, w, h); } });
+		for (i = 0; i < n; i++) {
+			var o2 = p.d[i]; if (!(o2 >>> 24)) continue;
+			/* (no chão o brilho é bem fraquinho, para o asfalto continuar em pixels nítidos) */
+			if (yChao && i >= yChao * w) { c[0][i] *= 0.2; c[1][i] *= 0.2; c[2][i] *= 0.2; }
+			p.d[i] = (255 << 24 | Math.min(255, ((o2 >> 16) & 255) + c[2][i] * forca) << 16 | Math.min(255, ((o2 >> 8) & 255) + c[1][i] * forca) << 8 | Math.min(255, (o2 & 255) + c[0][i] * forca)) >>> 0;
+		}
+	}
 	// contorno escuro em volta de um sprite (como em Papers, Please): todo pixel vazio encostado num cheio
 	function contornar(p, cor) {
 		var d = p.d, w = p.w, h = p.h, c = rgb(cor), o = new Uint32Array(d);
@@ -470,6 +517,24 @@
 	};
 	// o som de fundo de cada lugar: a recepção (gente balbuciando, teclados, bipes de senha,
 	// ar-condicionado), o hangar (vento, motores ao longe, ferramentas) e dentro da nave (zumbidos)
+	// a voz da gueixa no anúncio: a voz japonesa do próprio aparelho (speechSynthesis), baixinha e
+	// devagar. Sem voz japonesa instalada, ela fica só no "plim" (nunca fala com sotaque errado)
+	var gueixaFalando = false;
+	function vozJaponesa() {
+		if (!window.speechSynthesis) return null;
+		var vs = window.speechSynthesis.getVoices().filter(function (x) { return /^ja/i.test(x.lang); });
+		var fem = vs.filter(function (x) { return /kyoko|o-ren|haruka|nanami|ayumi|sayaka|female|女性/i.test(x.name); });
+		return fem[0] || vs[0] || null;
+	}
+	if (window.speechSynthesis) { window.speechSynthesis.getVoices(); window.speechSynthesis.onvoiceschanged = function () {}; }
+	function falaGueixa() {
+		var voz = vozJaponesa(); if (!voz || !somLigado || calmo) return;
+		var u = new SpeechSynthesisUtterance('星のお茶。　おいしい。');
+		u.voice = voz; u.lang = voz.lang; u.rate = 0.82; u.pitch = 1.2; u.volume = 0.32;
+		u.onstart = function () { gueixaFalando = true; }; u.onend = u.onerror = function () { gueixaFalando = false; };
+		try { window.speechSynthesis.cancel(); window.speechSynthesis.speak(u); } catch (e) {}
+	}
+	function calarGueixa() { gueixaFalando = false; try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {} }
 	function ligarAmbiente(tipo) {
 		if (!audio) return;
 		if (MUSICA_DE[tipo]) tocarMusica(MUSICA_DE[tipo]);
@@ -505,7 +570,8 @@
 			var chuva = chiado(audio.currentTime, 40, 0.09, 5200, 0.6, null, bus); var chuva2 = chiado(audio.currentTime, 40, 0.06, 900, 0.5, null, bus);
 			zumbido(41, 0.05); zumbido(82, 0.012, 'triangle'); // o zumbido da cidade
 			repetir(function () { var t = audio.currentTime; chiado(t, 1.6, 0.08, 400, 1, 2400, bus); }, 3, 7); // um carro voador passando
-			repetir(function () { var t = audio.currentTime; for (var k = 0; k < 3; k++) { var o = audio.createOscillator(), g = audio.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(700, t + k * 0.9); o.frequency.linearRampToValueAtTime(980, t + k * 0.9 + 0.45); o.frequency.linearRampToValueAtTime(700, t + k * 0.9 + 0.9); g.gain.value = 0.008; o.connect(g); g.connect(bus); o.start(t + k * 0.9); o.stop(t + k * 0.9 + 0.9); } }, 14, 24); // uma sirene ao longe
+			var sireneLonge = audio.createBiquadFilter(); sireneLonge.type = 'lowpass'; sireneLonge.frequency.value = 900; sireneLonge.connect(bus); /* (abafada, de longe) */
+			repetir(function () { var t = audio.currentTime; for (var k = 0; k < 3; k++) { var o = audio.createOscillator(), g = audio.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(660, t + k * 0.9); o.frequency.linearRampToValueAtTime(880, t + k * 0.9 + 0.45); o.frequency.linearRampToValueAtTime(660, t + k * 0.9 + 0.9); g.gain.value = 0.004; o.connect(g); g.connect(sireneLonge); o.start(t + k * 0.9); o.stop(t + k * 0.9 + 0.9); } }, 14, 24); // uma sirene ao longe
 			repetir(function () { var t = audio.currentTime + 0.5; tom('sine', 48, t, 2.5, 0.12, 30); chiado(t, 2.2, 0.06, 120, 0.7, 60, bus); }, 18, 30); // trovão
 			// o "longe" da cidade: tudo o que vem dos prédios passa por um filtro abafado e ecoa entre eles
 			var longe = audio.createBiquadFilter(), ecoRua = audio.createDelay(), voltaEco = audio.createGain();
@@ -517,31 +583,31 @@
 				return g;
 			}
 			function nota1(dest, tp, f, t0, dur, vol) { var o = audio.createOscillator(), g = audio.createGain(); o.type = tp; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); o.connect(g); g.connect(dest); o.start(t0); o.stop(t0 + dur + 0.05); }
-			// uma propaganda falando de um telão: o "plim-plim-plom" e uma voz animada, abafada e com eco
-			repetir(function () {
-				var d = noLonge(0.9), t = audio.currentTime + 0.1, base = 280 + Math.random() * 120;
-				[0, 4, 7, 12].forEach(function (s, i) { nota1(d, 'sine', 523 * Math.pow(2, s / 12), t + i * 0.13, 0.5, 0.05); });
-				var n = 14 + Math.floor(Math.random() * 10), tt = t + 0.7;
-				for (var k = 0; k < n; k++) {
-					var o = audio.createOscillator(), f = audio.createBiquadFilter(), g = audio.createGain(), dur = 0.07 + Math.random() * 0.06;
-					o.type = 'square'; o.frequency.value = base * (0.9 + Math.random() * 0.35 + (k % 5 === 4 ? 0.25 : 0));
-					f.type = 'bandpass'; f.frequency.value = 700 + Math.random() * 1100; f.Q.value = 2.5;
-					g.gain.setValueAtTime(0.0001, tt); g.gain.exponentialRampToValueAtTime(0.06, tt + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, tt + dur);
-					o.connect(f); f.connect(g); g.connect(d); o.start(tt); o.stop(tt + dur + 0.02);
-					tt += dur + (k % 6 === 5 ? 0.22 : 0.02);
+			// a propaganda do telão da gueixa: a cada cinco voltas do anúncio (45 s), um "plim-plim-plom"
+			// baixinho quando ela termina o gole e, no sorriso, a voz dela: "Hoshi no ocha… oishii"
+			// ("o chá das estrelas… que delícia"), em japonês, devagar e baixinho, de fundo
+			var voltaAnuncio = -1;
+			(function anuncio() {
+				var tc = (performance.now() - inicioCena) / 1000, ciclo = (((tc - GUEIXA_DESL) % 9) + 9) % 9, volta = Math.floor((tc - GUEIXA_DESL) / 9);
+				if (ciclo > 6.9 && ciclo < 7.3 && volta !== voltaAnuncio && volta % 5 === 0) { /* (a cada 5 voltas: uma vez a cada 45 s) */
+					voltaAnuncio = volta;
+					var d = noLonge(0.7), t = audio.currentTime + 0.05;
+					[0, 3, 7, 12].forEach(function (s, i) { nota1(d, 'sine', 440 * Math.pow(2, s / 12), t + i * 0.13, 0.5, 0.03); });
+					falaGueixa();
 				}
-			}, 7, 13);
+				timers.push(setTimeout(anuncio, 200));
+			})();
 			// o jingle do telão da gueixa: uma frase de koto na escala japonesa, bem longe
 			repetir(function () {
-				var d = noLonge(0.8), t = audio.currentTime + 0.1, ESC = [0, 2, 3, 7, 8, 12, 14], frase = [0, 2, 4, 3, 1, 2, 0];
-				frase.forEach(function (i, k) { nota1(d, 'triangle', 392 * Math.pow(2, ESC[i] / 12), t + k * 0.22, 0.9, 0.06); nota1(d, 'sine', 784 * Math.pow(2, ESC[i] / 12), t + k * 0.22, 0.3, 0.015); });
+				var d = noLonge(0.8), t = audio.currentTime + 0.1, ESC = [0, 3, 5, 7, 10, 12, 15], frase = [0, 2, 4, 3, 1, 2, 0]; /* (Lá menor pentatônica: combina com a música) */
+				frase.forEach(function (i, k) { nota1(d, 'triangle', 440 * Math.pow(2, ESC[i] / 12), t + k * 0.22, 0.9, 0.05); nota1(d, 'sine', 880 * Math.pow(2, ESC[i] / 12), t + k * 0.22, 0.3, 0.012); });
 			}, 18, 28);
 			// buzinas de carros voadores presos no trânsito lá em cima
-			repetir(function () { var d = noLonge(0.7), t = audio.currentTime; nota1(d, 'square', 330, t, 0.25, 0.03); nota1(d, 'square', 415, t, 0.25, 0.02); if (Math.random() < 0.5) { nota1(d, 'square', 330, t + 0.35, 0.4, 0.03); nota1(d, 'square', 415, t + 0.35, 0.4, 0.02); } }, 9, 17);
+			repetir(function () { var d = noLonge(0.7), t = audio.currentTime; nota1(d, 'square', 330, t, 0.25, 0.018); nota1(d, 'square', 392, t, 0.25, 0.012); if (Math.random() < 0.5) { nota1(d, 'square', 330, t + 0.35, 0.4, 0.018); nota1(d, 'square', 392, t + 0.35, 0.4, 0.012); } }, 9, 17);
 			// o sininho de vento da barraca de lámen, balançando com a chuva
-			repetir(function () { var t = audio.currentTime; [2093, 2637, 3136].forEach(function (f, i) { if (Math.random() < 0.7) nota1(bus, 'sine', f, t + i * 0.12 + Math.random() * 0.05, 1.6, 0.012); }); }, 11, 19);
+			repetir(function () { var t = audio.currentTime; [1760, 2093, 2637].forEach(function (f, i) { if (Math.random() < 0.7) nota1(bus, 'sine', f, t + i * 0.12 + Math.random() * 0.05, 1.6, 0.012); }); }, 11, 19);
 			// e o zumbido elétrico dos letreiros de neon
-			zumbido(120, 0.0035, 'sawtooth'); zumbido(240, 0.0015, 'square');
+			zumbido(110, 0.003, 'sawtooth'); zumbido(220, 0.0012, 'square');
 		} else if (tipo === 'hangar') {
 			chiado(audio.currentTime, 30, 0.05, 220, 0.4, null, bus);
 			zumbido(48, 0.06); zumbido(96, 0.015, 'triangle');
@@ -555,7 +621,7 @@
 			repetir(function () { tom('sine', 1980, audio.currentTime, 0.05, 0.015); }, 1.5, 3);
 		}
 		ambiente = { tipo: tipo, parar: function () {
-			timers.forEach(clearTimeout); bus.gain.setTargetAtTime(0, audio.currentTime, 0.3);
+			timers.forEach(clearTimeout); calarGueixa(); bus.gain.setTargetAtTime(0, audio.currentTime, 0.3);
 			setTimeout(function () { fontes.forEach(function (o) { try { o.stop(); } catch (e) {} }); bus.disconnect(); }, 1500);
 		} };
 	}
@@ -625,6 +691,12 @@
 	function reposicionar() { [].forEach.call(camada.children, function (el) { if (el.dataset.x) pos(el, +el.dataset.x, +el.dataset.y, el.dataset.w ? +el.dataset.w : 0); }); }
 	function limpar() { camada.innerHTML = ''; }
 	// o balão de fala do atendente, pequeno, no canto de cima à direita: cada letra faz um blip
+	// a fonte pixel dos cards (Silkscreen) vem da internet: os cards esperam ela carregar (no máximo
+	// 2,5 s; a decolagem e a recepção usam a mesma), para nunca aparecerem primeiro na fonte reserva do navegador e trocarem no meio da fala
+	var fontePronta = (document.fonts && document.fonts.load) ? Promise.race([
+		Promise.all([document.fonts.load('16px Silkscreen'), document.fonts.load('bold 16px Silkscreen')]).catch(function () {}),
+		new Promise(function (ok) { setTimeout(ok, 2500); })
+	]) : Promise.resolve();
 	function falar(frase, voz, quem) {
 		var b = document.createElement('div');
 		b.className = 'emb-balao';
@@ -633,15 +705,17 @@
 		camada.appendChild(b);
 		var alvo = b.lastChild, i = 0;
 		falando = true;
+		b.style.visibility = 'hidden';
 		return new Promise(function (pronto) {
-			(function letra() {
+			fontePronta.then(function () { b.style.visibility = ''; letra(); });
+			function letra() {
 				if (!b.isConnected) return; // a cena mudou: a conversa acaba aqui
 				if (i >= frase.length) { falando = false; return pronto(b); }
 				var ch = frase[i++];
 				alvo.textContent += ch;
 				if (/[\wÀ-ú]/.test(ch) && i % 2) blip(voz || 440);
 				setTimeout(letra, calmo ? 0 : /[,.!?…]/.test(ch) ? 170 : 45);
-			})();
+			}
 		});
 	}
 	function legenda(txt, x, y) { var l = document.createElement('div'); l.className = 'emb-legenda'; pos(l, x, y); l.innerHTML = txt; camada.appendChild(l); return l; }
@@ -1157,15 +1231,26 @@
 					var n = nuvem(x + 300, y * 1.8, 50);
 					px(x, y, rampa(['#04030c', '#080820', '#0e0c2e', '#1a1040', '#2e1450', '#4a1a5a'], y / 200 + (n - 0.5) * 0.25, x, y));
 				}
+				/* as nuvens baixas, iluminadas por baixo pela cidade, e o domo de luz subindo do horizonte */
+				for (var y = 0; y < 200; y++) for (var x = X0; x < X1; x++) {
+					var nv = nuvem(x * 0.8 + 900, y * 2.6, 64), dens = Math.max(0, nv - 0.48) * 2.6, baixo = y / 200;
+					if (dens > 0) somar(x, y, 70 + 90 * baixo, 30 + 20 * baixo, 90 - 20 * baixo, dens * (0.12 + 0.3 * baixo * baixo));
+					if (dens > 0.25 && nuvem(x * 0.8 + 903, y * 2.6 - 3, 64) < nv - 0.02) somar(x, y, 255, 150, 210, 0.05 * baixo);
+					var domo = Math.pow(Math.max(0, (y - 70) / 130), 2.2);
+					somar(x, y, 90, 30, 80, domo * 0.45);
+				}
 				// as torres lá do fundo: silhuetas altas com janelinhas, faixas de neon e luzes de topo
 				function torres(cam, baseY, altMin, altMax, larMin, larMax, nevoa) {
 					for (var bx = X0 - 10; bx < X1; ) {
 						var bw = larMin + Math.floor(ruido(bx, cam * 7) * (larMax - larMin)), bh = altMin + Math.floor(ruido(bx, cam * 7 + 1) * (altMax - altMin)), topo = baseY - bh;
-						var corT = cam === 0 ? ['#141634', '#10122c', '#0c0e24'] : ['#0e1028', '#0a0b1e', '#070816'];
+						var corT = cam === 2 ? ['#2a1a48', '#24163e', '#1e1234'] : cam === 0 ? ['#141634', '#10122c', '#0c0e24'] : ['#0e1028', '#0a0b1e', '#070816'];
 						ret(bx, topo, bw - 1, bh, function (x2, y2) { return rampa(corT, (x2 - bx) / bw * 0.7 + 0.1, x2, y2); });
 						if (ruido(bx, cam + 20) > 0.6) { ret(bx + bw / 2 - 1, topo - 10, 1, 10, corT[1]); px(bx + bw / 2 - 1, topo - 11, '#ff3a5a'); }
 						// janelinhas em grade (umas acesas, em branco, ciano ou âmbar)
-						for (var wy = topo + 3; wy < baseY - 2; wy += 3) for (var wx = bx + 2; wx < bx + bw - 2; wx += 2) { var r = ruido(wx * 3 + cam, wy); if (r > 0.86) px(wx, wy, r > 0.97 ? '#ffffff' : r > 0.92 ? '#7fe3ff' : '#ffb860'); }
+						for (var wy = topo + 3; wy < baseY - 2; wy += 3) for (var wx = bx + 2; wx < bx + bw - 2; wx += 2) { var r = ruido(wx * 3 + cam, wy); if (r > (cam === 2 ? 0.93 : 0.86)) px(wx, wy, cam === 2 ? '#8a6aa8' : r > 0.97 ? '#ffffff' : r > 0.92 ? '#7fe3ff' : '#ffb860'); }
+						/* andares inteiros acesos (escritórios trabalhando de noite) e a quina iluminada pela cidade */
+						if (cam < 2) for (var fa = topo + 6; fa < baseY - 8; fa += 9) if (ruido(bx + fa, cam + 50) > 0.9) for (var fx3 = bx + 2; fx3 < bx + bw - 2; fx3++) mistura(fx3, fa, ruido(bx, fa) > 0.5 ? '#9ad8ff' : '#ffd8a0', 0.55);
+						for (var qy = topo; qy < baseY; qy++) mistura(bx + bw - 2, qy, cam === 2 ? '#4a3a6a' : '#3a3a6a', 0.5);
 						// faixas de neon subindo pela quina
 						var neon = ruido(bx, cam + 30);
 						if (neon > 0.55) { var cn = neon > 0.8 ? '#ff3ab8' : neon > 0.68 ? '#3ae0ff' : '#b05aff'; ret(bx, topo + 2, 1, bh - 2, cn); for (var g = topo; g < baseY; g += 2) mistura(bx + 1, g, cn, 0.3); }
@@ -1181,6 +1266,7 @@
 					// a neblina na base das torres
 					for (var y3 = baseY - 50; y3 < baseY; y3++) for (var x3 = X0; x3 < X1; x3++) mistura(x3, y3, nevoa, (y3 - baseY + 50) / 50 * 0.35);
 				}
+				torres(2, 174, 90, 165, 8, 18, '#6a3a7a');
 				torres(0, 180, 60, 150, 10, 26, '#5a2a6a');
 				torres(1, 186, 70, 175, 18, 40, '#3a2a6a');
 				// a torre do telão gigante da gueixa, à esquerda (como os anúncios de Blade Runner)
@@ -1206,11 +1292,21 @@
 						for (var wx = x0 + 6; wx < x1 - 12; wx += 18) {
 							/* o que tem em cada janela acesa: abajur entre cortinas, gente vendo TV no sofá, estante de
 							   livros, planta, gato no parapeito, alguém no computador, aquário, cozinha e persiana */
-							var r = ruido(wx, wy), acesa = r > 0.45, tipo = Math.floor(ruido(wx, wy + 1) * 9);
+							/* o tipo vem de uma ordem embaralhada por prédio: andando uma janela para o lado soma 1 e
+							   um andar para baixo soma 4, então duas vizinhas (até na diagonal) nunca repetem */
+							var col = Math.round((wx - x0 - 6) / 18), lin = Math.round((wy - topo - 6) / 14), ORDEM = x0 < 200 ? [0, 5, 2, 7, 4, 1, 6, 3, 8] : [6, 1, 8, 3, 0, 5, 2, 7, 4];
+							var r = ruido(wx, wy), acesa = (col + lin * 2) % 5 !== 1 && r > 0.18, tipo = ORDEM[(col + lin * 4 + (x0 < 200 ? 0 : 2)) % 9];
 							var luz = (tipo === 1 || tipo === 5) ? '#4a5a9a' : r > 0.8 ? '#ffd890' : r > 0.65 ? '#c8e8ff' : '#ffb8d8';
 							ret(wx - 1, wy - 1, 12, 11, '#0e0c16');
-							ret(wx, wy, 10, 9, acesa ? function (a, b) { return rampa([luz, luz, '#2a2030'], (b - wy) / 14, a, b); } : '#0a0a18');
+							var apag = (col * 2 + lin) % 3, refl = 3 + (col * 3 + lin * 5) % 9;
+							ret(wx, wy, 10, 9, acesa ? function (a, b) { return rampa([luz, luz, '#2a2030'], (b - wy) / 14, a, b); } : function (a, b) {
+								if (apag === 1) return (a - wx) % 3 === 0 ? '#2a1a2a' : '#3a2234'; /* a cortina fechada */
+								if (apag === 2) return (b - wy) % 2 ? '#1a1c2c' : '#24263a'; /* a persiana escura */
+								var d = (a - wx) + (b - wy); return d === refl || d === refl + 1 ? '#2a3458' : rampa(['#141a30', '#0e1226', '#0a0c1c'], (b - wy) / 9, a, b); /* o vidro com o reflexo */
+							});
+							ret(wx + 4, wy, 1, 9, acesa ? '#3a2a30' : '#1a1e34'); /* a divisória do vidro */
 							if (acesa) {
+								LUZES_J.push([wx + 5, wy + 5, luz]);
 								if (tipo === 0) { /* o abajur aceso entre as cortinas */
 									ret(wx, wy, 2, 9, '#8a3a4a'); ret(wx + 8, wy, 2, 9, '#8a3a4a'); px(wx + 1, wy + 2, '#6a2a3a'); px(wx + 8, wy + 5, '#6a2a3a');
 									ret(wx + 4, wy + 3, 3, 2, '#fff0b0'); px(wx + 3, wy + 4, '#ffe08a'); px(wx + 7, wy + 4, '#ffe08a'); ret(wx + 5, wy + 5, 1, 2, '#3a2a20'); ret(wx + 3, wy + 7, 5, 2, '#5a3a24');
@@ -1241,15 +1337,34 @@
 								mistura(wx + 5, wy + 12, luz, 0.25); mistura(wx + 4, wy + 13, luz, 0.15);
 							}
 							ret(wx - 1, wy + 9, 12, 1, '#4a4258'); // o peitoril
+							/* um vasinho com planta no peitoril, de vez em quando */
+							if (ruido(wx, wy + 7) > 0.8 && tipo !== 3) { var vx3 = wx + 1 + Math.floor(ruido(wx, wy + 8) * 7); ret(vx3, wy + 7, 3, 2, '#b0603a'); px(vx3, wy + 6, '#4aa85a'); px(vx3 + 2, wy + 6, '#3a8a4a'); px(vx3 + 1, wy + 5, '#5ab86a'); }
+							/* o varal entre duas janelas, com roupa pendurada (só onde não tem ar-condicionado) */
+							if (ruido(wx, wy + 5) <= 0.7 && ruido(wx, wy + 11) > 0.55 && wx + 17 < x1) {
+								for (var vr = wx + 10; vr <= wx + 17; vr++) px(vr, wy + 1 + (vr === wx + 13 || vr === wx + 14 ? 1 : 0), '#6a6280');
+								var ROUPA = ['#e8e2d8', '#ff6a8a', '#6ac8ff', '#ffd36a', '#8ad86a'];
+								ret(wx + 11, wy + 2, 2, 3, ROUPA[Math.floor(ruido(wx, wy + 12) * 5)]); ret(wx + 14, wy + 3, 2, 2, ROUPA[Math.floor(ruido(wx, wy + 13) * 5)]); px(wx + 16, wy + 2, ROUPA[Math.floor(ruido(wx, wy + 14) * 5)]);
+							}
 							if (ruido(wx, wy + 5) > 0.7) { ret(wx + 11, wy + 3, 6, 5, '#5a5e6a'); ret(wx + 12, wy + 4, 4, 1, '#8a8e98'); ret(wx + 12, wy + 5, 4, 1, '#3a3e48'); px(wx + 14, wy + 9, '#6a9ac8'); } // o ar-condicionado pingando
 						}
+					}
+					// os escorridos de chuva: faixas mais escuras descendo da mureta
+					for (var ex = x0 + 1; ex < x1 - 1; ex++) {
+						var esc = ruido(ex, 777);
+						if (esc > 0.78) for (var ey = topo; ey < HORIZ - 62; ey++) mistura(ex, ey, '#06040c', 0.14 * (1 - (ey - topo) / (HORIZ - topo)) * (esc - 0.7) * 4);
 					}
 					// os canos descendo pela parede e uns rabiscos de grafite perto da calçada
 					ret(x0 + 3, topo, 2, HORIZ - topo - 62, '#3a3448'); ret(x0 + 3, topo, 1, HORIZ - topo - 62, '#5a5268');
 					for (var gf = 0; gf < 3; gf++) { var gx = x0 + 10 + gf * 30; if (gx > x1 - 20) break; for (var gp = 0; gp < 14; gp++) px(gx + gp, HORIZ - 72 + Math.round(Math.sin(gp * 0.9 + gf) * 3), ['#ff3ab8', '#3ae0ff', '#ffd36a'][gf]); }
 				}
+				var LUZES_J = [];
 				predio(X0, 128, 86, ['#2a2236', '#221c2e', '#1a1624', '#14101c']);
 				predio(352, X1, 96, ['#1e2232', '#181c2a', '#121522', '#0e101a']);
+				/* a luz das janelas acesas espalhando na parede em volta (mais para baixo, como luz de abajur) */
+				LUZES_J.forEach(function (lj) {
+					var n2 = parseInt(lj[2].slice(1), 16);
+					luzOval(lj[0], lj[1] + 3, 13, 10, (n2 >> 16) & 255, (n2 >> 8) & 255, n2 & 255, 0.16);
+				});
 				// o prédio da agência no meio: fachada azul-marinho subindo, com o telão vertical dela
 				ret(150, 26, 180, HORIZ - 26, function (x2, y2) { return rampa(['#26388a', '#1c2a6e', '#16225a', '#101a4a'], (x2 - 150) / 180 * 0.5 + (y2 - 26) / 186 * 0.4 + (ruido(x2 >> 3, y2 >> 3) - 0.5) * 0.06, x2, y2); });
 				for (var sx = 172; sx < 330; sx += 22) { ret(sx, 26, 1, 120, '#0e1640'); ret(sx + 1, 26, 1, 120, '#2c3c8e'); }
@@ -1342,8 +1457,19 @@
 				for (var lv = 0; lv < 9; lv++) { var lx = 22 + lv * 12, lyv = 151 + Math.round(Math.sin(lv * 0.7) * 1); ret(lx, lyv, 4, 5, lv % 2 ? '#ffd36a' : '#ff6a4a'); px(lx + 1, lyv + 1, '#ffffff'); }
 				// a farmácia, à direita: a cruz verde de neon, a vitrine e as máquinas de venda brilhando
 				ret(352, 150, 120, 62, '#0c1a14'); ret(352, 150, 120, 3, '#2ad88a');
-				ret(358, 158, 60, 50, function (x2, y2) { return rampa(['#d8fff0', '#a8f0d0', '#6ad0a8'], (y2 - 158) / 50, x2, y2); });
-				for (var pr = 0; pr < 3; pr++) { ret(362, 168 + pr * 12, 52, 2, '#3a8a6a'); for (var it = 0; it < 6; it++) ret(364 + it * 8, 162 + pr * 12, 5, 6, ['#ff6a8a', '#ffffff', '#6ac8ff', '#ffd36a'][(it + pr) % 4]); }
+				ret(358, 158, 60, 50, function (x2, y2) { return rampa(['#a8e8d0', '#78c8a8', '#4a9a80', '#2e6a5a'], (y2 - 158) / 50, x2, y2); });
+				for (var pr = 0; pr < 3; pr++) {
+					ret(362, 168 + pr * 12, 52, 2, '#3a8a6a'); ret(362, 168 + pr * 12, 52, 1, '#7ad8aa');
+					for (var it = 0; it < 7; it++) {
+						var ix = 364 + it * 7, iy = 168 + pr * 12, ti = Math.floor(ruido(it, pr + 5) * 4), ci = ['#e83a5a', '#f4f4ff', '#2a8ae8', '#f0b020', '#8a4ae8'][(it + pr * 2) % 5];
+						if (ti === 0) { ret(ix + 1, iy - 6, 3, 6, ci); ret(ix + 2, iy - 8, 1, 2, '#e8ecf4'); px(ix + 1, iy - 5, '#ffffff'); ret(ix + 1, iy - 3, 3, 1, '#2a5a4a'); } /* o frasco com rótulo */
+						else if (ti === 1) { ret(ix, iy - 7, 5, 7, ci); ret(ix, iy - 7, 5, 1, '#ffffff'); ret(ix + 1, iy - 4, 3, 2, '#ffffff'); px(ix + 2, iy - 4, '#ff3a5a'); } /* a caixinha com a cruz */
+						else if (ti === 2) { ret(ix, iy - 4, 5, 4, ci); ret(ix, iy - 5, 5, 1, '#e8ecf4'); px(ix + 1, iy - 3, '#ffffff'); } /* o pote */
+						else { ret(ix + 1, iy - 6, 2, 6, ci); ret(ix + 3, iy - 5, 2, 5, '#ffffff'); px(ix + 1, iy - 6, '#ffffff'); } /* duas latinhas */
+					}
+				}
+				/* o reflexo da rua no vidro: duas faixas claras na diagonal */
+				for (var rv = 0; rv < 50; rv++) for (var rk = 0; rk < 3; rk++) { mistura(362 + rv * 0.9 + rk, 206 - rv, '#ffffff', 0.07); mistura(392 + rv * 0.6 + rk, 206 - rv * 0.9, '#ffffff', 0.04); }
 				ret(380, 128, 26, 26, '#0a0814'); ret(389, 131, 8, 20, '#2aff8a'); ret(383, 137, 20, 8, '#2aff8a'); brilho(393, 141, 22, '#2aff8a', 0.3);
 				// (com um painel holográfico verde translúcido atrás, para dar para ler)
 				ret(373, 112, 41, 11, function (x2, y2) { mistura(x2, y2, y2 % 2 ? '#04241a' : '#06301f', 0.82); return null; });
@@ -1355,33 +1481,64 @@
 				letreiroVertical(112, 70, 7, '#ff4a6a', 3); letreiroVertical(94, 92, 4, '#3ae0ff', 11); letreiroVertical(-OX + 20, 74, 7, '#ffd36a', 21); letreiroVertical(8, 96, 4, '#ff3ab8', 61);
 				letreiroVertical(360, 66, 6, '#ff3ab8', 31); letreiroVertical(438, 80, 9, '#7affb8', 41); letreiroVertical(NUCLEO + OX - 30, 74, 8, '#3ae0ff', 51);
 				// os fios cruzando a rua, de um prédio para o outro
-				[[0, 60, 480, 52, 22], [-OX, 96, NUCLEO + OX, 88, 16], [40, 20, 420, 30, 28]].forEach(function (f) {
-					for (var t = 0; t <= 1; t += 0.002) { var xx = f[0] + (f[2] - f[0]) * t, yy = f[1] + (f[3] - f[1]) * t + Math.sin(t * Math.PI) * f[4]; px(xx, yy, '#06050c'); }
+				/* (finos e curvos; passam por trás da agência e do telão da gueixa, nunca na frente deles) */
+				[[0, 60, 480, 52, 22], [-OX, 96, NUCLEO + OX, 88, 16], [40, 20, 420, 30, 28]].forEach(function (f, nf) {
+					for (var t = 0; t <= 1; t += 0.001) {
+						var xx = Math.round(f[0] + (f[2] - f[0]) * t), yy = Math.round(f[1] + (f[3] - f[1]) * t + Math.sin(t * Math.PI) * f[4]);
+						if ((xx >= 144 && xx <= 336 && yy >= 20) || (xx >= 22 && xx <= 110 && yy <= 88)) continue;
+						mistura(xx, yy, '#0a0812', 0.85); mistura(xx, yy - 1, '#3a3458', 0.25);
+					}
+					/* uma lanterninha de papel pendurada no fio do meio, de cada lado */
+					if (nf === 1) [60, 400].forEach(function (lx) { var ly = Math.round(f[1] + (f[3] - f[1]) * ((lx + OX) / W) + Math.sin(((lx + OX) / W) * Math.PI) * f[4]); ret(lx - 1, ly + 1, 3, 4, '#ff5a3a'); px(lx, ly + 2, '#ffd36a'); brilho(lx, ly + 3, 6, '#ff5a3a', 0.25); });
 				});
 				// a calçada molhada, o meio-fio e o asfalto
 				ret(X0, HORIZ, W, 10, function (x2, y2) { return (x2 % 16 === 0) ? '#1a1828' : rampa(['#3a3650', '#2e2a44', '#24223a'], (y2 - HORIZ) / 10 + (ruido(x2 >> 1, y2) - 0.5) * 0.2, x2, y2); });
 				ret(X0, HORIZ + 10, W, 2, '#5a5878'); ret(X0, HORIZ + 12, W, 1, '#14121e');
 				ret(X0, HORIZ + 13, W, H - HORIZ - 13, function (x2, y2) { return rampa(['#1a1828', '#14121e', '#0e0c16'], (y2 - HORIZ) / 58 * 0.6 + (ruido(x2 >> 2, y2 >> 1) - 0.5) * 0.15, x2, y2); });
-				// o reflexo de tudo no asfalto molhado (o espelho da fachada, tremido e mais escuro)
+				// o reflexo de tudo no asfalto molhado, em pixel art: o espelho da fachada em faixas
+				// horizontais quebradas (cada faixa deslocada um tantinho, como água), misturado em poucas
+				// cores fixas e pontilhado onde vai sumindo; nas poças, o espelho fica inteiro e mais claro
+				var POCAS = [[110, 252, 18], [300, 262, 26], [460, 244, 14], [190, 230, 12], [30, 240, 16], [250, 250, 10]];
+				var copia = buf.slice();
+				function misturaFixa(kd, vv, a) {
+					var o = buf[kd];
+					buf[kd] = (255 << 24 | Math.round(((o >> 16) & 255) * (1 - a) + ((vv >> 16) & 255) * a) << 16 | Math.round(((o >> 8) & 255) * (1 - a) + ((vv >> 8) & 255) * a) << 8 | Math.round((o & 255) * (1 - a) + (vv & 255) * a)) >>> 0;
+				}
 				for (var ry = HORIZ + 13; ry < H; ry++) {
-					var dist = ry - (HORIZ + 13), origem = HORIZ - 2 - Math.round(dist * 1.6), onda = Math.round(Math.sin(ry * 1.3) * 1.5);
+					var dist = ry - (HORIZ + 13), origem = HORIZ - 2 - Math.round(dist * 1.6);
 					if (origem < 0) continue;
+					var faixa = Math.floor(dist / 2), desl = Math.round(Math.sin(faixa * 1.9) * 2 + Math.sin(faixa * 0.7) * 1), some = 1 - dist / 62;
 					for (var rx = X0; rx < X1; rx++) {
-						var k = (origem * BW) + Math.max(0, Math.min(BW - 1, rx + DX + onda)), v = buf[k];
-						if (!v || ruido(rx >> 1, ry) < 0.25) continue;
-						var hex = '#' + ('00000' + (((v & 255) << 16) | (v & 0xff00) | ((v >> 16) & 255)).toString(16)).slice(-6);
-						mistura(rx, ry, hex, 0.42 * (1 - dist / 70));
+						var poca = false;
+						for (var pq = 0; pq < POCAS.length; pq++) { var q0 = POCAS[pq]; if (Math.pow((rx - q0[0]) / (q0[2] + 4), 2) + Math.pow((ry - q0[1]) / 3, 2) < 1) poca = true; }
+						var vv = copia[origem * BW + Math.max(0, Math.min(BW - 1, rx + DX + (poca ? 0 : desl)))];
+						if (!vv) continue;
+						if (poca) { misturaFixa(ry * BW + rx + DX, vv, 0.55); continue; }
+						/* fora das poças, só as luzes se refletem (o resto do asfalto fica escuro, limpo), em
+						   tracinhos: as faixas de água com vãos entre elas, sumindo aos pedaços com a distância */
+						if (dist % 3 === 2) continue;
+						var mx = Math.max(vv & 255, (vv >> 8) & 255, (vv >> 16) & 255);
+						if (mx < 140 || ruido((rx + desl) >> 2, faixa) > some + 0.15) continue;
+						misturaFixa(ry * BW + rx + DX, vv, mx > 210 ? 0.5 : 0.3);
 					}
 				}
-				// os reflexos coloridos compridos dos neons no asfalto (vermelho do lámen, dourado da agência, verde da farmácia...)
-				[[72, '#ff4a3a', 30], [26, '#ff5a3a', 8], [118, '#ff5a3a', 8], [240, '#e8c46a', 60], [393, '#2aff8a', 20], [434, '#3ae0ff', 8], [454, '#ff3ab8', 8], [66, '#ff3ab8', 30]].forEach(function (q) {
-					for (var ry2 = HORIZ + 14; ry2 < H; ry2++) for (var dx2 = -q[2] / 2; dx2 < q[2] / 2; dx2++) {
-						var forca = (1 - (ry2 - HORIZ) / 60) * (1 - Math.abs(dx2) / (q[2] / 2)) * 0.35;
-						if (ruido(q[0] + dx2, ry2 >> 1) > 0.3 && (ry2 % 3)) mistura(q[0] + dx2 + Math.round(Math.sin(ry2 * 0.9) * 1.5), ry2, q[1], forca);
+				// os reflexos compridos dos neons no asfalto: tracinhos horizontais da cor do neon, um por
+				// linha, de largura que varia (vermelho do lámen, dourado da agência, verde da farmácia...)
+				[[72, '#ff4a3a', 30], [26, '#ff5a3a', 8], [118, '#ff5a3a', 8], [240, '#e8c46a', 60], [393, '#2aff8a', 20], [434, '#3ae0ff', 8], [454, '#ff3ab8', 8], [66, '#ff3ab8', 30], [138, '#3ae0ff', 6], [342, '#3ae0ff', 6]].forEach(function (q, iq) {
+					for (var ry2 = HORIZ + 14; ry2 < H; ry2 += 2) {
+						var d2 = (ry2 - HORIZ - 14) / 56; if (d2 >= 1) break;
+						var meia = Math.round(q[2] / 2 * (0.35 + 0.65 * ruido(ry2, iq + 70)) * (1 - d2 * 0.5)), cx4 = q[0] + Math.round(Math.sin(ry2 * 0.9 + iq) * 2);
+						if (ruido(ry2 >> 1, iq + 90) < 0.18 + d2 * 0.4) continue;
+						for (var dx2 = -meia; dx2 <= meia; dx2++) mistura(cx4 + dx2, ry2, q[1], Math.abs(dx2) < meia * 0.45 ? 0.5 : 0.28);
 					}
 				});
+				// a calçada molhada também espelha a fachada, de pertinho (pontilhado)
+				for (var cy2 = HORIZ; cy2 < HORIZ + 10; cy2++) for (var cx2 = X0; cx2 < X1; cx2++) {
+					if (cy2 % 2 || limiar(cx2, cy2) > 0.55 - (cy2 - HORIZ) * 0.04) continue;
+					var vo = copia[(HORIZ - 1 - (cy2 - HORIZ) * 2) * BW + cx2 + DX]; if (vo) misturaFixa(cy2 * BW + cx2 + DX, vo, 0.3);
+				}
 				// poças mais claras, uma seta pintada e marcas de pneu
-				[[110, 252, 18], [300, 262, 26], [460, 244, 14], [190, 230, 12]].forEach(function (q) { elip(q[0], q[1], q[2], 2, function (x2, y2) { mistura(x2, y2, '#8a90c8', 0.22); return null; }); });
+				POCAS.forEach(function (q) { elip(q[0], q[1] - 3, q[2], 1, function (x2, y2, u) { mistura(x2, y2, '#c8d0ff', 0.18 * (1 - u * u)); return null; }); }); /* a beirada clara de cada poça */
 				poli([[352, 258], [372, 258], [372, 255], [380, 260], [372, 265], [372, 262], [352, 262]], function (x2, y2) { mistura(x2, y2, '#d8d8e8', 0.22); return null; });
 				// os postes de luz da calçada (cabeça ciano) e um hidrante
 				[[140, '#3ae0ff'], [344, '#3ae0ff']].forEach(function (q) {
@@ -1390,12 +1547,38 @@
 				});
 				ret(328, 204, 6, 8, '#c83a3a'); ret(327, 203, 8, 2, '#e85a5a'); ret(326, 207, 2, 2, '#a82a2a'); ret(334, 207, 2, 2, '#a82a2a');
 				// sacos de lixo na calçada, perto do lámen
-				[[132, 207, '#1a1a22'], [126, 209, '#2a2a3a']].forEach(function (q) { elip(q[0], q[1], 5, 4, q[2]); px(q[0] - 2, q[1] - 3, '#5a5a6a'); });
+				/* a lata de lixo de metal, com a tampa torta */
+				ret(118, 200, 7, 12, function (x2, y2) { return (x2 - 118) % 2 ? '#4a5060' : rampa(['#6a7080', '#4a5060', '#2e3240'], (x2 - 118) / 7, x2, y2); });
+				ret(117, 198, 9, 2, '#7a8090'); ret(117, 198, 9, 1, '#9aa0b0'); px(121, 197, '#5a6070');
+				/* os sacos de lixo: brilho de plástico molhado em cima e o nó amarrado */
+				[[132, 207, ['#6a6a90', '#3e3e5a', '#22223a']], [126, 209, ['#7a5a8a', '#4a3660', '#2a1e3a']]].forEach(function (q) {
+					elip(q[0], q[1], 5, 4, function (x2, y2, u, w2) { return rampa(q[2], (u + w2) * 0.5 + 0.5, x2, y2); });
+					px(q[0] - 2, q[1] - 2, '#c8c8f0'); px(q[0] - 1, q[1] - 3, '#9a9ac8'); px(q[0] + 3, q[1] - 1, '#3ae0ff'); /* o brilho do plástico molhado e a luz do poste */
+					px(q[0], q[1] - 5, q[2][1]); px(q[0] - 1, q[1] - 6, q[2][0]); px(q[0] + 1, q[1] - 6, q[2][0]);
+				});
+				/* a espinha de peixe que o gato deixou (ele já jantou) */
+				px(112, 211, '#c8ccd8'); for (var ep2 = 0; ep2 < 4; ep2++) { px(113 + ep2, 211, '#c8ccd8'); if (ep2 % 2 === 0) { px(113 + ep2, 210, '#9aa0b0'); px(113 + ep2, 212, '#9aa0b0'); } } px(117, 210, '#c8ccd8'); px(117, 212, '#c8ccd8');
+				/* a poça na calçada, refletindo o rosa do neon (em pixels) */
+				for (var pp = -9; pp <= 9; pp++) { px(129 + pp, 214, Math.abs(pp) < 6 ? '#5a2a5a' : '#3a2440'); if (Math.abs(pp) < 4 && pp % 2) px(129 + pp, 215, '#ff3ab8'); }
 				// a faixa de pedestres e um bueiro
 				for (var fx = 150; fx < 340; fx += 16) ret(fx, 238, 9, 30, function (x2, y2) { mistura(x2, y2, '#d8d8e8', 0.28); return null; });
 				elip(420, 250, 12, 3, '#0a0a12'); for (var gr = -10; gr <= 10; gr += 3) ret(420 + gr, 248, 1, 4, '#2a2a3a');
 				letras('BIANCA CARDADOR', 360, 262, 1, '#5a5440'); // (a assinatura da autora, pintada no asfalto)
+				/* o cone de luz de cada poste, abrindo até a calçada */
+				[140, 344].forEach(function (lx2) {
+					for (var cy3 = 152; cy3 < 222; cy3++) {
+						var ab = 2 + (cy3 - 152) * 0.16, fc = 0.8 - (cy3 - 152) / 90;
+						for (var cx3 = -ab; cx3 <= ab; cx3++) if (limiar(lx2 + cx3, cy3) < fc * (1 - Math.pow(cx3 / ab, 2)) * 0.7) somar(lx2 - 2 + cx3, cy3, 120, 220, 255, 0.18);
+					}
+					luzPontos(lx2 - 2, 216, 26, 5, 120, 220, 255, 0.35);
+				});
+				/* as poças de luz das lojas na calçada: o laranja do lámen, o dourado da agência e o verde da farmácia */
+				luzPontos(70, 214, 60, 8, 255, 130, 60, 0.35); luzPontos(240, 214, 50, 8, 255, 220, 150, 0.4); luzPontos(400, 214, 56, 8, 60, 255, 150, 0.32);
+				/* a luz das lanternas e dos neons batendo nas paredes em volta */
+				luzOval(26, 146, 22, 22, 255, 80, 50, 0.22); luzOval(118, 146, 22, 22, 255, 80, 50, 0.22); luzOval(393, 141, 34, 30, 40, 255, 120, 0.16);
+				luzOval(240, 129, 96, 30, 255, 200, 110, 0.1);
 			});
+			bloom(p, 150, 2, 0.5, 213); bloom(p, 110, 8, 0.38, 213); /* o brilho em volta de tudo que é aceso */
 			var k = paraCanvas(p), g = k.getContext('2d');
 			if (simbImg) { g.imageSmoothingEnabled = false; g.drawImage(simbImg, OX + 156, 113, 32, 32); } // o símbolo do lado do nome, no tamanho certo (nítido)
 			return k;
@@ -1461,10 +1644,61 @@
 			// os carros voadores passando em três alturas, com farol e lanterna
 			for (var n = 0; n < 5; n++) {
 				var per = 7 + n * 2.3, u = ((t + n * 3.1) % per) / per, ida = n % 2 ? -1 : 1;
-				var vx = ida > 0 ? -OX - 30 + u * (W + 60) : NUCLEO + OX + 30 - u * (W + 60), vy = [24, 48, 74, 36, 92][n], esc = n > 2 ? 1 : 2;
+				var vx = ida > 0 ? -OX - 30 + u * (W + 60) : NUCLEO + OX + 30 - u * (W + 60), vy = [11, 48, 74, 36, 92][n], esc = n > 2 ? 1 : 2;
+				if (vy > 14 && vy < 68 && vx > 8 && vx < 124) continue; /* (na altura do rosto e do penteado da gueixa, passam por trás da torre; na do quimono, passam na frente) */
 				for (var r2 = 1; r2 < 12; r2++) P(c, vx - ida * r2 * 2, vy, r2 < 4 ? 'rgba(255,255,255,0.6)' : 'rgba(255,90,140,0.3)');
 				R(c, vx - 4 * esc, vy - 1, 8 * esc, 2 * esc, '#2a2a3e'); R(c, vx - 2 * esc, vy - 2, 4 * esc, 1, '#5a5e7a');
 				R(c, vx + ida * 4 * esc, vy, 1, 1, '#ffffff'); R(c, vx - ida * 4 * esc, vy, 1, 1, '#ff3a3a');
+			}
+			// no primeiro plano da apresentação, dois carros passam com hora marcada pelo telão da gueixa:
+			// um por cima do penteado, da esquerda para a direita, e outro na altura do quimono, voltando
+			if (this.cine && !this.mostrou) {
+				var tcg = (performance.now() - this.cine) / 1000;
+				[[1.2, 5.2, 9, 1], [3.4, 7.4, 70, -1]].forEach(function (cg) {
+					if (tcg < cg[0] || tcg > cg[1]) return;
+					var ug = (tcg - cg[0]) / (cg[1] - cg[0]), idg = cg[3], gx2 = idg > 0 ? -OX - 30 + ug * (190 + OX) : 160 - ug * (190 + OX), gy2 = cg[2];
+					for (var rg = 1; rg < 14; rg++) P(c, gx2 - idg * rg * 2, gy2, rg < 4 ? 'rgba(255,255,255,0.6)' : 'rgba(255,90,140,0.3)');
+					R(c, gx2 - 8, gy2 - 1, 16, 4, '#2a2a3e'); R(c, gx2 - 4, gy2 - 2, 8, 1, '#5a5e7a'); R(c, gx2 - 3, gy2 - 1, 6, 1, '#6a8ac8');
+					R(c, gx2 + idg * 8, gy2, 1, 1, '#ffffff'); R(c, gx2 - idg * 8, gy2 + 1, 1, 1, '#ff3a3a');
+					c.globalAlpha = 0.35; R(c, gx2 - 6, gy2 + 3, 12, 1, idg > 0 ? '#3ae0ff' : '#ff3ab8'); c.globalAlpha = 1; /* o brilho dos propulsores embaixo */
+				});
+			}
+			// o spinner da polícia (Blade Runner): de vez em quando ele desce devagar pela rua, da direita
+			// para a esquerda, com o giroflex piscando azul e vermelho e o holofote varrendo o chão
+			var cicloSp = 28, us = ((t + 9) % cicloSp) / 11;
+			if (us < 1) {
+				/* (desenhado em escala 2, alto no céu, descendo um pouco enquanto cruza) */
+				var esc2 = 2, gx = NUCLEO + OX + 60 - us * (W + 140), gy = 34 + us * 22 + Math.sin(t * 2.2) * 1.5;
+				c.save(); c.translate(Math.round(gx), Math.round(gy)); c.scale(esc2, esc2);
+				var sx = 0, sy = 0;
+				/* o facho do holofote, descendo até a rua e balançando */
+				c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.09; c.fillStyle = '#d8ecff';
+				var fx = sx - 4 + Math.sin(t * 1.3) * 18;
+				var chaoL = (214 - gy) / esc2;
+				c.beginPath(); c.moveTo(sx - 6, sy + 5); c.lineTo(fx - 16, chaoL); c.lineTo(fx + 8, chaoL); c.lineTo(sx - 2, sy + 5); c.fill();
+				c.globalAlpha = 0.14; c.beginPath(); c.ellipse(fx - 4, chaoL, 12, 2, 0, 0, Math.PI * 2); c.fill();
+				c.restore(); c.globalAlpha = 1;
+				/* o brilho dos propulsores embaixo e o rastro */
+				for (var rr = 1; rr < 10; rr++) P(c, sx + 18 + rr * 2, sy + 2, rr < 4 ? 'rgba(255,184,120,0.55)' : 'rgba(255,90,140,0.22)');
+				R(c, sx - 8, sy + 5, 4, 1, Math.sin(t * 20) > 0 ? '#ffb070' : '#ff7a3a'); R(c, sx + 10, sy + 5, 4, 1, Math.sin(t * 20 + 1) > 0 ? '#ffb070' : '#ff7a3a');
+				/* o corpo em cunha: o nariz baixo à esquerda, a traseira alta à direita, com as aletas */
+				R(c, sx - 16, sy + 1, 36, 4, '#22242f'); R(c, sx - 18, sy + 2, 2, 2, '#22242f'); P(c, sx - 19, sy + 3, '#22242f');
+				R(c, sx - 16, sy + 1, 36, 1, '#5a5e72'); R(c, sx - 14, sy + 4, 32, 1, '#14151e');
+				R(c, sx + 14, sy - 2, 6, 3, '#22242f'); R(c, sx + 14, sy - 2, 6, 1, '#4a4e62'); P(c, sx + 20, sy - 3, '#22242f');
+				/* a faixa lateral com POLICE em pixels miudinhos */
+				R(c, sx - 10, sy + 3, 22, 1, '#c8ccd8');
+				for (var lp = 0; lp < 5; lp++) P(c, sx - 6 + lp * 3, sy + 3, '#1a1c28');
+				/* a cabine de vidro, com o reflexo da cidade */
+				R(c, sx - 8, sy - 2, 14, 3, '#3a5a8e'); R(c, sx - 6, sy - 3, 10, 1, '#4a72aa');
+				R(c, sx - 6, sy - 2, 3, 1, '#9ad8ff'); P(c, sx + 2, sy - 1, '#ff8ac8');
+				/* o giroflex no teto, azul e vermelho alternando, com o clarão em volta */
+				var azul = Math.floor(t * 6) % 2;
+				R(c, sx - 3, sy - 4, 2, 1, azul ? '#4a9aff' : '#2a2a3e'); R(c, sx + 1, sy - 4, 2, 1, azul ? '#2a2a3e' : '#ff3a4a');
+				c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.22; c.fillStyle = azul ? '#3a7aff' : '#ff2a3a';
+				c.beginPath(); c.ellipse(sx + (azul ? -2 : 2), sy - 4, 9, 6, 0, 0, Math.PI * 2); c.fill(); c.restore(); c.globalAlpha = 1;
+				/* o farol branco no nariz */
+				P(c, sx - 19, sy + 2, '#ffffff'); for (var ff = 1; ff < 7; ff++) P(c, sx - 19 - ff, sy + 2, 'rgba(255,255,240,' + (0.5 - ff * 0.07) + ')');
+				c.restore();
 			}
 			// as janelas dos apartamentos: a TV piscando de cor, o monitor rolando e os peixinhos do aquário
 			JANELAS.forEach(function (jn, ij) {
@@ -1591,10 +1825,11 @@
 			// a chuva: riscos finos caindo na diagonal, e as gotas respingando nas poças
 			for (var gch = 0; gch < 140; gch++) {
 				var semente = gch * 13.7, gxx = ((ruido(gch, 1) * (W + 60) + t * 40) % (W + 60)) - OX - 30, gyy = (ruido(gch, 2) * 300 + t * (220 + ruido(gch, 3) * 80)) % 300 - 20;
-				c.globalAlpha = 0.25 + ruido(gch, 4) * 0.3; R(c, gxx + gyy * 0.18, gyy, 1, 5, '#b8d0ff');
+				var compr = 2 + Math.floor(ruido(gch, 5) * 3), forte = 0.1 + ruido(gch, 4) * 0.18;
+				for (var gp = 0; gp < compr; gp++) { c.globalAlpha = forte * (1 - gp / (compr + 1)) * (gp === 0 ? 1.4 : 1); P(c, Math.round(gxx + gyy * 0.18 - gp * 0.36), Math.round(gyy - gp * 2), '#c8dcff'); }
 			}
 			for (var sp = 0; sp < 12; sp++) {
-				var ciclo = (t * 1.5 + sp * 0.37) % 1, spx = ((ruido(sp, Math.floor(t * 1.5 + sp * 0.37)) * W) - OX), spy = 228 + ruido(sp + 9, Math.floor(t * 1.5 + sp * 0.37)) * 40;
+				var ciclo = (((t * 1.5 + sp * 0.37) % 1) + 1) % 1, /* (sempre de 0 a 1, mesmo com t negativo no comecinho) */ spx = ((ruido(sp, Math.floor(t * 1.5 + sp * 0.37)) * W) - OX), spy = 228 + ruido(sp + 9, Math.floor(t * 1.5 + sp * 0.37)) * 40;
 				c.globalAlpha = (1 - ciclo) * 0.5; c.strokeStyle = '#b8d0ff'; c.beginPath(); c.ellipse(spx, spy, 1 + ciclo * 5, 0.5 + ciclo * 1.5, 0, 0, Math.PI * 2); c.stroke();
 			}
 			c.globalAlpha = 1;
@@ -1628,6 +1863,12 @@
 					esc.appendChild(bi);
 				});
 				camada.appendChild(esc);
+				/* e, embaixo de tudo, os créditos (só nesta tela de início) */
+				var cr = document.createElement('p');
+				cr.className = 'emb-credito';
+				cr.innerHTML = T('Criação e pixel art', 'Created and illustrated by') + ' <b>Bianca Cardador</b> · 2026';
+				pos(cr, 240, 236);
+				camada.appendChild(cr);
 			}, calmo || !CREDITOS ? 0 : 5000);
 			function comecar() {
 				iniciarAudio();
@@ -1762,7 +2003,8 @@
 			R(c, ox - 3, y + 32, 6, 1, '#1a0a14'); // a sobrancelha
 		});
 		// a boca vermelha (sorri quando toma o chá)
-		if (sorri) { R(c, cx - 3, y + 46, 6, 1, '#e8243a'); P(c, cx - 4, y + 45, '#e8243a'); P(c, cx + 3, y + 45, '#e8243a'); }
+		if (gueixaFalando && !levanta) { var abre = Math.floor(t * 9) % 3; R(c, cx - 2, y + 45, 4, 1 + (abre ? 1 : 0), '#e8243a'); if (abre === 1) R(c, cx - 1, y + 46, 2, 1, '#5a0a1a'); } /* (falando: a boca abre e fecha) */
+		else if (sorri) { R(c, cx - 3, y + 46, 6, 1, '#e8243a'); P(c, cx - 4, y + 45, '#e8243a'); P(c, cx + 3, y + 45, '#e8243a'); }
 		else if (!levanta) { R(c, cx - 2, y + 45, 4, 2, '#e8243a'); P(c, cx, y + 45, '#ff7a8a'); }
 		// o chá: o braço entra pela manga larga do quimono segurando a tigela (chawan) com o chá verde
 		// fumegando; a tigela sobe até a boca e inclina no gole (ela fecha os olhos), depois desce
@@ -1843,6 +2085,50 @@
 		});
 		saturnoTelao = paraCanvas(p);
 	}
+	// os planetas da Bianca no telão: a arte de verdade (pixel/<planeta>.png) colada numa esfera que
+	// gira, com a luz vindo da esquerda; o Saturno, que tem os anéis desenhados, só balança devagar.
+	// Cada volta do anúncio mostra um planeta, com uma frase verdadeira sobre ele.
+	var PLANETAS_TELAO = [
+		['saturno', 'SATURNO', 'SATURN', 'ANÉIS INCLUSOS', 'RINGS INCLUDED'],
+		['jupiter', 'JÚPITER', 'JUPITER', 'A MAIOR TEMPESTADE', 'THE BIGGEST STORM'],
+		['marte', 'MARTE', 'MARS', 'PÔR DO SOL AZUL', 'BLUE SUNSETS'],
+		['netuno', 'NETUNO', 'NEPTUNE', 'VENTOS DE 2.000 KM/H', '2,000 KM/H WINDS'],
+		['venus', 'VÊNUS', 'VENUS', 'DIA MAIOR QUE O ANO', 'DAY LONGER THAN YEAR'],
+		['urano', 'URANO', 'URANUS', 'GIRA DE LADO', 'SPINS ON ITS SIDE']
+	];
+	var ARTES_TELAO = {}, globoK = null, globoG = null, globoIm = null;
+	function arteTelao(id) {
+		var a = ARTES_TELAO[id]; if (a) return a.ok ? a : null;
+		a = ARTES_TELAO[id] = { ok: false, im: new Image() };
+		a.im.onload = function () {
+			var k = document.createElement('canvas'); k.width = a.im.naturalWidth; k.height = a.im.naturalHeight;
+			var g = k.getContext('2d'); g.drawImage(a.im, 0, 0);
+			a.w = k.width; a.h = k.height; a.d = g.getImageData(0, 0, k.width, k.height).data; a.ok = true;
+		};
+		a.im.src = 'pixel/' + id + '.png';
+		return null;
+	}
+	function globoTelao(c, a, gx, gy, D, giro) {
+		if (!globoK || globoK.width !== D) { globoK = document.createElement('canvas'); globoK.width = D; globoK.height = D; globoG = globoK.getContext('2d'); globoIm = globoG.createImageData(D, D); }
+		var d = globoIm.data, R = D / 2;
+		function amostra(l, yy) {
+			var v = yy * 0.94, u = l / (Math.PI / 2) * 0.88 * Math.sqrt(Math.max(0, 1 - v * v));
+			return (Math.max(0, Math.min(a.h - 1, Math.floor((v + 1) / 2 * a.h))) * a.w + Math.max(0, Math.min(a.w - 1, Math.floor((u + 1) / 2 * a.w)))) * 4;
+		}
+		for (var y = 0; y < D; y++) for (var x = 0; x < D; x++) {
+			var i = (y * D + x) * 4, nx = (x + 0.5 - R) / R, ny = (y + 0.5 - R) / R, d2 = nx * nx + ny * ny;
+			if (d2 > 1) { d[i + 3] = 0; continue; }
+			var nz = Math.sqrt(1 - d2), lon = Math.atan2(nx, nz) + giro; lon = Math.atan2(Math.sin(lon), Math.cos(lon));
+			var lf = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, lon)), lb = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, lon - (lon > 0 ? Math.PI : -Math.PI)));
+			var m = Math.max(0, Math.min(1, (Math.abs(lon) - Math.PI / 2 + 0.3) / 0.6)); m = m * m * (3 - 2 * m);
+			var kf = amostra(lf, ny), kb = amostra(lb, -ny);
+			var luz = Math.max(0, Math.min(1, -nx * 0.6 - ny * 0.4 + nz * 0.7)), f = 0.5 + 0.65 * luz;
+			for (var ch = 0; ch < 3; ch++) d[i + ch] = Math.min(255, (a.d[kf + ch] + (a.d[kb + ch] - a.d[kf + ch]) * m) * f);
+			d[i + 3] = 255;
+		}
+		globoG.putImageData(globoIm, 0, 0);
+		c.drawImage(globoK, Math.round(gx), Math.round(gy));
+	}
 	function telaoAgencia(c, tl, t) {
 		if (!saturnoTelao) fazerSaturnoTelao();
 		if (!naveTelao && window.Nave && window.Nave.renderizarModelo) {
@@ -1854,10 +2140,18 @@
 		var fundo = c.createLinearGradient(0, y, 0, y + h); fundo.addColorStop(0, fase === 1 ? '#0a1440' : '#120a34'); fundo.addColorStop(1, fase === 1 ? '#2a1a5a' : '#2a0e40'); c.fillStyle = fundo; c.fillRect(x, y, w, h);
 		for (var s = 0; s < 34; s++) { var sx = x + ((ruido(s, 1) * w + t * (3 + ruido(s, 3) * 8)) % w), sy = y + ruido(s, 2) * h; P(c, sx, sy, Math.sin(t * 3 + s) > 0.3 ? '#ffffff' : '#7a7ab8'); }
 		if (fase === 0) {
-			c.drawImage(saturnoTelao, Math.round(cx - 42), Math.round(y + 4 + Math.sin(t) * 1));
-			texto3(c, 'VISITE SATURNO', Math.round(cx - 27), y + h - 15, 1, '#ffe6a0');
+			var pl = PLANETAS_TELAO[Math.floor(t / 12) % PLANETAS_TELAO.length], arteP = arteTelao(pl[0]);
+			/* o halo atrás do planeta */
+			c.save(); c.globalCompositeOperation = 'lighter';
+			var hal = c.createRadialGradient(cx, y + 30, 4, cx, y + 30, 34); hal.addColorStop(0, 'rgba(255,200,140,0.35)'); hal.addColorStop(1, 'rgba(255,120,200,0)');
+			c.fillStyle = hal; c.fillRect(x, y, w, h); c.restore();
+			if (arteP && pl[0] === 'saturno') { c.imageSmoothingEnabled = false; c.drawImage(arteP.im, Math.round(cx - 40), Math.round(y + 9 + Math.sin(t) * 1), 80, 42); }
+			else if (arteP) globoTelao(c, arteP, cx - 22, y + 8 + Math.sin(t) * 1, 44, t * 0.9);
+			else c.drawImage(saturnoTelao, Math.round(cx - 42), Math.round(y + 4 + Math.sin(t) * 1)); /* (enquanto a arte carrega) */
+			var l1 = T('VISITE ', 'VISIT ') + T(pl[1], pl[2]), l2 = T(pl[3], pl[4]);
+			texto3(c, l1, Math.round(cx - (l1.length * 4 - 1) / 2), y + h - 15, 1, '#ffe6a0');
 			if (Math.floor(t * 2) % 2) { R(c, x + 4, y + 4, 25, 9, '#ff3ab8'); texto3(c, 'PROMO', x + 6, y + 6, 1, '#ffffff'); } // a etiqueta piscando
-			texto3(c, 'ANÉIS INCLUSOS', Math.round(cx - 27), y + h - 8, 1, '#7fe3ff');
+			texto3(c, l2, Math.round(cx - (l2.length * 4 - 1) / 2), y + h - 8, 1, '#7fe3ff');
 		} else if (fase === 1) {
 			var u = local / 4, nx2 = x - 50 + u * (w + 100);
 			for (var rr = 0; rr < 40; rr++) { c.globalAlpha = (1 - rr / 40) * 0.7; R(c, nx2 - rr * 2, y + 30 + Math.sin(rr * 0.5) * 0.5, 2, 2, rr < 8 ? '#cdf6ff' : '#4ab4ff'); }
@@ -2335,6 +2629,14 @@
 		[13, 15].forEach(function (yy) { for (var xx = 16; xx < JL - 4; xx++) if (xx % 7 !== 6) P2(xx, yy, '#a49a86'); });
 		// um pingo de chuva molhando a ponta
 		mistura(ox + JL - 6, oy + JA - 3, '#8ab0e8', 0.5); mistura(ox + JL - 5, oy + JA - 3, '#8ab0e8', 0.4);
+		// e, logo ao lado, um unicórnio de origami de papel prateado, esquecido no chão (Blade Runner)
+		/* (o: contorno escuro, para o papel prateado aparecer no piso claro; h: o chifre dourado) */
+		var UNI = [
+			'.....o..........', '....oho.........', '....oho.........', '...oaho.........', '..oaabbo........', '.oaabbbco.......',
+			'oaabo.bbcoooooo.', 'oabo..obaaaaaabco', '.oo...obaaabbbcco', '......obco..obbco', '......obo....obo.', '......oco....oco.', '......ooo....ooo.'];
+		var COR_UNI = { o: '#3a3e52', h: '#f0c850', a: '#ffffff', b: '#c8ccdc', c: '#8a8ea4' }, ux = ox - 20, uy = oy + JA - UNI.length - 1;
+		for (var sxu = 0; sxu < 16; sxu++) { mistura(ux + sxu + 2, uy + UNI.length, '#3a3e4a', 0.4); mistura(ux + sxu + 3, uy + UNI.length + 1, '#3a3e4a', 0.2); }
+		UNI.forEach(function (lin, j) { for (var i = 0; i < lin.length; i++) if (lin[i] !== '.') px(ux + i, uy + j, COR_UNI[lin[i]]); });
 	}
 	// onde fica o jornal na tela (para o clique)
 	function areaJornal(C) {
@@ -3175,6 +3477,53 @@
 		}
 	};
 
+	// ---------- A paisagem em volta do porto (no hangar e na decolagem) ----------
+	// o entardecer no deserto: o Sol baixo com brilho, nuvens finas acesas por baixo e três camadas de
+	// serra, cada uma com as faces viradas para o Sol iluminadas e as outras na sombra, em cores chapadas:
+	// a do fundo lilás e enevoada, a do meio laranja e a da frente com os paredões em forma de mesa e as
+	// faixas da rocha. "base" é a linha do chão na tela; "H0", a altura da serra mais alta.
+	var SERRA_COR = [
+		{ luz: '#d89aa0', meio: '#b47e96', sombra: '#8a6690', topo: '#f0c0b0' },
+		{ luz: '#e8945e', meio: '#b8644e', sombra: '#6e3a52', topo: '#ffd09a' },
+		{ luz: '#f0a464', meio: '#c4703e', sombra: '#783832', topo: '#ffe0a8', faixa: '#a85a36', faixaSombra: '#5a2a2a' }
+	];
+	function serraAltura(x, i) {
+		if (i === 0) return 0.62 + 0.26 * ruidoSuave(x / 46 + 3, 1.5) + 0.12 * ruidoSuave(x / 13 + 1, 4.2);
+		if (i === 1) { var n = ruidoSuave(x / 30 + 11, 7) * 0.7 + ruidoSuave(x / 9 + 5, 2) * 0.3; return 0.22 + Math.pow(n, 1.5) * 0.62; }
+		var m = ruidoSuave(x / 34 + 20, 9), mesa = Math.max(0, Math.min(1, (m - 0.5) * 9)); /* as mesas: sobem de repente e ficam planas em cima */
+		return 0.1 + m * 0.12 + mesa * 0.2 + (ruidoSuave(x / 4, 3) - 0.5) * 0.02;
+	}
+	function paisagemPorto(x, y, base, H0) {
+		var h = base - y;
+		for (var i = 2; i >= 0; i--) {
+			var topo = serraAltura(x, i) * H0;
+			if (h >= topo) continue;
+			var C = SERRA_COR[i], incl = (serraAltura(x + 1, i) - serraAltura(x - 1, i)) * H0;
+			/* as ranhuras de erosão descendo a encosta deixam a luz em listras */
+			var ranhura = ruidoSuave(x / (i === 0 ? 5 : 3.2) + i * 7, h / 9) - 0.5;
+			var lado = incl + ranhura * (i === 0 ? 0.15 : 0.8);
+			if (topo - h < 1 && incl > -0.2) return C.topo;
+			var cor = lado > 0.25 ? C.luz : lado < -0.25 ? C.sombra : C.meio;
+			if (i === 2 && Math.floor((h + Math.sin(x * 0.09) * 1.5) / 3) % 3 === 0) cor = cor === C.sombra ? C.faixaSombra : C.faixa; /* as faixas da rocha */
+			if (i === 2 && h < topo * 0.25 && ruido(x, Math.floor(y)) > 0.7) cor = C.sombra; /* o pé do paredão, com pedras soltas */
+			return cor;
+		}
+		return null;
+	}
+	// o céu do entardecer em cima da serra (stops do degradê: do alto para o horizonte), o Sol e as nuvens
+	function ceuEntardecer(x, y, base, alto, sol) {
+		var cores = ['#03041a', '#0c0e34', '#1e1a50', '#3e2a6a', '#7a3a78', '#c05a6a', '#f08a5a', '#ffc080', '#ffe0a8'];
+		var t = Math.max(0, Math.min(1, 1 - (base - y) / alto));
+		if (sol) {
+			var ds = Math.hypot(x - sol[0], (y - sol[1]) * 1.15);
+			if (ds < sol[2]) return ds < sol[2] - 1.5 ? '#fff6dc' : '#ffe6a8';
+			if (ds < sol[2] * 3.2) t = Math.min(1, t + (1 - (ds - sol[2]) / (sol[2] * 2.2)) * 0.22); /* o brilho em volta */
+		}
+		var nv = ruidoSuave(x / 44 + 2, y / 2.6), faixaN = 1 - Math.abs(t - 0.76) / 0.08;
+		if (faixaN > 0 && nv > 0.77 - faixaN * 0.06) return ruidoSuave(x / 44 + 2, (y + 1) / 2.6) < nv - 0.02 ? '#ffb48a' : '#c46a7a'; /* as nuvens finas, acesas por baixo */
+		return rampa(cores, Math.pow(t, 1.25), x, y);
+	}
+
 	// 8. O HANGAR, visto do alto em diagonal (a mesma inclinação da câmera para o chão e para a nave):
 	// a baia redonda afundada no pátio de concreto, o muro curvo por dentro, a faixa zebrada, a torre,
 	// os paredões de rocha; a PX-01 estacionada, apoiada no trem de pouso, com a sombra no chão,
@@ -3219,11 +3568,8 @@
 							var ang = Math.atan2((y - B.cy) / B.ry, (x - B.cx) / B.rx), alt = (y - (B.cy + Math.sin(ang) * B.ry)) / B.fundo;
 							c = (Math.round(ang * 40) % 5 === 0) ? '#1e2028' : rampa(['#5e6270', '#4a4e5a', '#3a3e4a', '#2c2f38'], alt * 0.7 + 0.15 + Math.cos(ang) * 0.15, x, y);
 						}
-					} else if (y < 9 + Math.sin((x + OX) * 0.05) * 4 + ruido((x + OX) >> 4, 9) * 5) { // um pedaço de céu entardecendo lá em cima
-						c = rampa(['#f0a868', '#e8c890', '#b8c8e0', '#8aa8d8'], 1 - y / 14, x, y);
-					} else if (y < 30 + Math.sin((x + OX) * 0.03) * 8 + ruido((x + OX) >> 3, 2) * 10) { // os paredões de rocha no fundo
-						var cam = Math.floor((y + Math.sin(x * 0.05) * 5) / 6);
-						c = rampa(['#5a4434', '#7a5c44', '#9a7656', '#b8946c', '#d4b088'], 0.2 + ruido(x >> 2, cam) * 0.5 + (cam % 3) * 0.1, x, y);
+					} else if (y < 34) { // lá no fundo, além do pátio: a serra e o céu do entardecer (a mesma paisagem da decolagem)
+						c = paisagemPorto((x + OX) * 2.2, y, 34, 30) || ceuEntardecer((x + OX) * 2.2, y, 34, 44, [330 * 2.2, 10, 4]);
 					} else { // o pátio de concreto em volta, mais claro, com marcas de pneu e juntas
 						var gx = (x + OX) / 34, gy = y / 22;
 						c = (gx - Math.floor(gx) < 0.04 || gy - Math.floor(gy) < 0.06) ? '#a29e94' : rampa(['#d8d2c4', '#cac4b6', '#bab4a6', '#aaa498'], 0.25 + ruido(Math.floor(gx), Math.floor(gy)) * 0.2 + (ruido(x, y) - 0.5) * 0.15 + y / H * 0.2, x, y);
@@ -3605,13 +3951,13 @@
 			cena10.fora = paraCanvas(pintar(new Pintura(W, H * 2, OX), function () {
 				for (var y = 0; y < H * 2; y++) for (var x = -OX; x < NUCLEO + OX; x++) {
 					var c, q = (x - 240) / 240;
-					var rocha = 300 + Math.sin((x + OX) * 0.04) * 6 + ruido((x + OX) >> 3, 7) * 9, muro = 334 + q * q * 10, chao = 362 + q * q * 14;
-					if (y < rocha) {
-						c = rampa(['#03041a', '#080c2e', '#141a4c', '#2e2a68', '#6a3a78', '#c0605e', '#f0a868'], Math.pow(y / rocha, 1.7), x, y);
-						if (y < 250 && ruido(x + 917, y + 331) > 0.991 + y / 250 * 0.008) c = ruido(x, y) > 0.6 ? '#ffffff' : '#bfe0ff';
-					} else if (y < muro) {
-						var cam = Math.floor((y + Math.sin(x * 0.07) * 4) / 5);
-						c = rampa(['#4a3a30', '#6a5040', '#8a6a50', '#aa8664', '#c8a07a'], 0.2 + ruido(x >> 2, cam) * 0.5 + (cam % 3) * 0.1 - (y - rocha) / 34 * 0.25, x, y);
+					var muro = 334 + q * q * 10, chao = 362 + q * q * 14;
+					if (y < muro) { /* a serra no entardecer e o céu indo até o espaço (com as estrelas lá em cima) */
+						c = paisagemPorto(x + OX, y, 336, 58);
+						if (!c) {
+							c = ceuEntardecer(x + OX, y, 336, 336, [318 + OX, 274, 11]);
+							if (y < 250 && ruido(x + 917, y + 331) > 0.991 + y / 250 * 0.008) c = ruido(x, y) > 0.6 ? '#ffffff' : '#bfe0ff';
+						}
 					} else if (y < chao) {
 						c = (Math.floor((x + OX) / 9) % 4 === 0) ? '#1e2028' : rampa(['#6a6e7a', '#5e6270', '#4a4e5a', '#3a3e4a', '#2c2f38'], (y - muro) / (chao - muro) * 0.8 + 0.1, x, y);
 					} else { // o chão da baia em perspectiva, com as juntas fugindo para o fundo
@@ -3814,7 +4160,7 @@
 	function terminar(saltar) {
 		geracao++;
 		if (saltar === true) { var iniciar = document.getElementById('iniciar'); if (iniciar) setTimeout(function () { iniciar.click(); }, 50); }
-		desligarAmbiente();
+		desligarAmbiente(); calarGueixa();
 		try { localStorage.setItem('embarqueFeito', '1'); } catch (e) {}
 		if (forcar && history.replaceState) history.replaceState(null, '', location.pathname + location.hash);
 		raiz.classList.add('saindo');
@@ -3826,6 +4172,7 @@
 		somLigado = !somLigado;
 		botaoSom.setAttribute('aria-pressed', somLigado ? 'true' : 'false');
 		if (mestre) mestre.gain.value = somLigado ? 0.5 : 0;
+		if (!somLigado) calarGueixa();
 	});
 
 	window.Embarque = { irPara: irPara, terminar: terminar };

@@ -4075,7 +4075,7 @@ body.embarcando { overflow: hidden; }
 .emb-balao {
 	transform: translateX(-100%);
 	width: max-content;
-	max-width: 32cqw;
+	max-width: 38cqw; /* (igual ao balão das chegadas: o mesmo card em todo lugar) */
 	padding: 1cqh 1.4cqh 1.1cqh;
 	font: 1.9cqh/1.4 Silkscreen, monospace;
 	color: #1b1430;
@@ -4687,3 +4687,77 @@ html.aproximando, html.aproximando body { overflow: hidden; }
 .aprox-planeta img { pointer-events: auto; }
 .aprox-brilho { transition: opacity 0.25s ease; }
 .aprox-planeta.voltando .aprox-brilho, .aprox-planeta.voltando::after { opacity: 0; }
+
+/* o crédito de uma foto usada como base de uma pixel art (página da Lua) */
+.rodape .rodape-credito { margin-top: 8px; font-size: 12px; opacity: 0.8; }
+
+/* no sistema solar, no celular, o aviso do carimbo aparece em cima (embaixo ficam os nomes dos planetas) */
+@media (max-width: 700px) {
+	body.pagina-inicial .carimbo-novo:not(.conquista-nova) { top: 12px; bottom: auto; }
+}
+/* quiz no celular: as respostas uma embaixo da outra, todas da mesma largura e alinhadas à esquerda */
+@media (max-width: 700px) {
+	.quiz-pergunta button { display: block; width: 100%; margin: 0 0 8px; text-align: left; }
+}
+
+/* ---------- Ajustes finais do topo da Via Láctea no celular ---------- */
+/* o passaporte fica compacto (só o livrinho e a contagem), num cantinho que não encosta no título;
+   o "ver a decolagem de novo", a nota do mapa e a escolha da escala descem um pouquinho para não
+   encostarem no subtítulo */
+@media (max-width: 700px) {
+	.botao-passaporte { top: 20px; right: 16px; }
+	.botao-passaporte .bp-texto { display: none; }
+	.galaxia .rever { top: 128px; }
+	.nota-mapa { top: 160px; }
+	.escala { top: 204px; }
+}
+@media (max-width: 360px) {
+	.galaxia-topo h1 { font-size: 30px; }
+	.galaxia-topo .hud-rotulo { font-size: 11px; letter-spacing: 0.16em; }
+	.galaxia-topo p:last-child { font-size: 14px; }
+	.nota-mapa { font-size: 10px; }
+}
+/* o menu que rola de lado: as pontas esmaecem quando tem mais link escondido para lá */
+.menu.mais-dir { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+.menu.mais-esq { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px); mask-image: linear-gradient(90deg, transparent, #000 36px); }
+.menu.mais-esq.mais-dir { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+/* no celular, a marca do topo fica só com o símbolo: sobra espaço para o menu dos planetas
+   (o nome continua lá para os leitores de tela) */
+@media (max-width: 520px) {
+	.topo .marca { font-size: 0; gap: 0; }
+	.topo .marca-simbolo { width: 26px; height: 26px; }
+	.topo { gap: 12px; padding: 10px 14px; }
+}
+/* o brasão da capa do passaporte em escala inteira (2 x): as letrinhas de 3 pixels ficam nítidas */
+.pp-capa-emblema .pp-capa-brasao { width: 144px; max-width: 100%; }
+.pp-capa-frente:hover .pp-capa-emblema .pp-capa-brasao { transform: none; }
+
+/* os créditos na capa e na tela de início do embarque: uma linha discreta, com o nome em dourado */
+.intro-credito {
+	position: absolute;
+	left: 16px;
+	right: 16px;
+	bottom: 62px;
+	margin: 0;
+	text-align: center; /* (sem transform: a animação de surgir usa o transform) */
+	font: 10px/1.4 Silkscreen, monospace;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	white-space: nowrap;
+	color: rgba(205, 230, 255, 0.55);
+	animation: surgir 1s ease 1s both;
+}
+.intro-credito b, .emb-credito b { font-weight: 400; color: #e8c46a; }
+.intro-credito i { font-style: normal; color: rgba(232, 196, 106, 0.6); }
+/* na capa, essa linha substitui o "por Bianca Cardador" do pé da página */
+body:has(.intro:not([hidden])) .credito-autora { display: none; }
+@media (max-width: 700px) { .intro-credito { bottom: 76px; font-size: 9px; letter-spacing: 0.06em; white-space: normal; } }
+.emb-credito {
+	transform: translateX(-50%);
+	margin: 0;
+	font: 1.6cqh/1 Silkscreen, monospace;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	white-space: nowrap;
+	color: rgba(205, 230, 255, 0.55);
+}

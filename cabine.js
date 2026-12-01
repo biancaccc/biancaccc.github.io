@@ -230,6 +230,12 @@
 		return { canvas: tela, luzes: luzes };
 	}
 	// as luzinhas do painel não acendem em cima do suporte das alavancas (no meio, embaixo)
-	function livreDasAlavancas(l) { return !(l.y >= 216 && l.x > 216 && l.x < 262); }
+	// nem em cima do manche (as duas manoplas e a barra de ferro ficam na frente do painel)
+	function livreDasAlavancas(l) {
+		if (l.y >= 216 && l.x > 216 && l.x < 262) return false;
+		if (l.y >= 210 && l.y <= 238 && ((l.x >= 108 && l.x <= 122) || (l.x >= 180 && l.x <= 194))) return false;
+		if (l.y >= 231 && l.y <= 240 && l.x >= 108 && l.x <= 194) return false;
+		return true;
+	}
 	window.CabineFalcon = { VIDRO: VIDRO, noVidro: noVidro, naHaste: naHaste, TELAS: TELAS, moldura: moldura, livreDasAlavancas: livreDasAlavancas };
 })();

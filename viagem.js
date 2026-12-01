@@ -281,6 +281,18 @@
 	// a galáxia vindo ao encontro da nave: começa minúscula e chega a este tamanho no fim do salto
 	var ZOOM_SALTO_INICIO = 0.025, ZOOM_SALTO_FIM = 0.5, chegadaDoSalto = false;
 	var NAVE_CENTRO_Y = 0.66; // altura da nave na tela (a mesma de nave.js)
+	// na capa, a nave fica logo abaixo dos botões (no celular em pé, os botões descem e a nave
+	// ficaria em cima deles); medida de meio em meio segundo, não a cada quadro
+	var centroCapa = NAVE_CENTRO_Y, medidaCapa = 0;
+	function centroNaveCapa() {
+		var agora = performance.now();
+		if (agora - medidaCapa > 500) {
+			medidaCapa = agora;
+			var el = document.querySelector('.intro-embarque');
+			if (el && el.offsetParent) centroCapa = Math.min(0.84, Math.max(NAVE_CENTRO_Y, el.getBoundingClientRect().bottom / window.innerHeight + 0.11));
+		}
+		return centroCapa;
+	}
 	var ENTRA_NAVE = 0.6; // segundos da nave voltando por baixo da tela, ao escolher um destino
 	var inicioSaltoDestino = 0;
 	// cam.y que põe o centro da galáxia no ponto de onde saem as estrelas (42% da altura)
@@ -993,7 +1005,7 @@
 				if (tc > 2.4) chegarNaGalaxia(true);
 			}
 			desenharEstrelas(calmo ? 0 : dt, v, rastro, azul);
-			desenharNave(calmo ? 0 : t, tremor, forca);
+			desenharNave(calmo ? 0 : t, tremor, forca, { centroY: centroNaveCapa() });
 			if (agora - ultimoHud > 100) {
 				ultimoHud = agora;
 				var c = cena === 'salto' ? Math.min(1, 0.02 + Math.pow(Math.min(1, tc / 2.4), 3) * 0.98) : 0.02;
@@ -1084,7 +1096,9 @@
 	// Quem volta de um destino (ou já fez a viagem nesta visita) cai direto na galáxia
 	var jaViajou = false;
 	try { jaViajou = sessionStorage.getItem('jaViajou') === '1'; } catch (e) {}
-	if (location.hash === '#galaxia' || jaViajou && location.hash !== '#inicio') {
+	/* (com o embarque passando, a viagem começa do início: as alavancas da cabine fazem o salto até a galáxia) */
+	var comEmbarque = /[?&]embarque/.test(location.search) || document.body.classList.contains('embarcando');
+	if (!comEmbarque && (location.hash === '#galaxia' || jaViajou && location.hash !== '#inicio')) {
 		chegarNaGalaxia();
 		inicioCena -= 1200; // chega quase sem zoom
 	} else {

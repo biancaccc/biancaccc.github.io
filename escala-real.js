@@ -569,7 +569,7 @@
 			var ampliadas = pontos.some(function (p) { return p.ampliada; });
 			nota.textContent = T('Planeta, órbitas e distâncias em escala real. ', 'Planet, orbits and distances at real scale. ') +
 				(ampliadas ? T('Os pontinhos das luas estão ampliados (de verdade, seriam menores que um pixel). ', 'The moon dots are enlarged (for real, they would be smaller than a pixel). ') : '') +
-				T('1 segundo aqui = ', '1 second here = ') + num(segPorDia > 0 ? 24 / segPorDia : 0, 1) + T(' horas de verdade. Passe o mouse para parar.', ' real hours. Hover to pause.');
+				T('1 segundo aqui = ', '1 second here = ') + num(segPorDia > 0 ? 24 / segPorDia : 0, 1) + (window.matchMedia && window.matchMedia('(hover: none)').matches ? T(' horas de verdade. Use o botão de pausa para parar.', ' real hours. Use the pause button to stop.') : T(' horas de verdade. Passe o mouse para parar.', ' real hours. Hover to pause.'));
 			mostrar();
 			posicionar();
 		}
