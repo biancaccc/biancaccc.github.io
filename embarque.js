@@ -552,7 +552,8 @@
 			var chuva = chiado(audio.currentTime, 40, 0.09, 5200, 0.6, null, bus); var chuva2 = chiado(audio.currentTime, 40, 0.06, 900, 0.5, null, bus);
 			zumbido(41, 0.05); zumbido(82, 0.012, 'triangle'); // o zumbido da cidade
 			repetir(function () { var t = audio.currentTime; chiado(t, 1.6, 0.08, 400, 1, 2400, bus); }, 3, 7); // um carro voador passando
-			repetir(function () { var t = audio.currentTime; for (var k = 0; k < 3; k++) { var o = audio.createOscillator(), g = audio.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(700, t + k * 0.9); o.frequency.linearRampToValueAtTime(980, t + k * 0.9 + 0.45); o.frequency.linearRampToValueAtTime(700, t + k * 0.9 + 0.9); g.gain.value = 0.008; o.connect(g); g.connect(bus); o.start(t + k * 0.9); o.stop(t + k * 0.9 + 0.9); } }, 14, 24); // uma sirene ao longe
+			var sireneLonge = audio.createBiquadFilter(); sireneLonge.type = 'lowpass'; sireneLonge.frequency.value = 900; sireneLonge.connect(bus); /* (abafada, de longe) */
+			repetir(function () { var t = audio.currentTime; for (var k = 0; k < 3; k++) { var o = audio.createOscillator(), g = audio.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(660, t + k * 0.9); o.frequency.linearRampToValueAtTime(880, t + k * 0.9 + 0.45); o.frequency.linearRampToValueAtTime(660, t + k * 0.9 + 0.9); g.gain.value = 0.004; o.connect(g); g.connect(sireneLonge); o.start(t + k * 0.9); o.stop(t + k * 0.9 + 0.9); } }, 14, 24); // uma sirene ao longe
 			repetir(function () { var t = audio.currentTime + 0.5; tom('sine', 48, t, 2.5, 0.12, 30); chiado(t, 2.2, 0.06, 120, 0.7, 60, bus); }, 18, 30); // trovão
 			// o "longe" da cidade: tudo o que vem dos prédios passa por um filtro abafado e ecoa entre eles
 			var longe = audio.createBiquadFilter(), ecoRua = audio.createDelay(), voltaEco = audio.createGain();
@@ -567,28 +568,28 @@
 			// uma propaganda falando de um telão: o "plim-plim-plom" e uma voz animada, abafada e com eco
 			repetir(function () {
 				var d = noLonge(0.9), t = audio.currentTime + 0.1, base = 280 + Math.random() * 120;
-				[0, 4, 7, 12].forEach(function (s, i) { nota1(d, 'sine', 523 * Math.pow(2, s / 12), t + i * 0.13, 0.5, 0.05); });
+				[0, 3, 7, 12].forEach(function (s, i) { nota1(d, 'sine', 440 * Math.pow(2, s / 12), t + i * 0.13, 0.5, 0.045); }); /* (Lá, Dó, Mi, Lá: as notas da música) */
 				var n = 14 + Math.floor(Math.random() * 10), tt = t + 0.7;
 				for (var k = 0; k < n; k++) {
 					var o = audio.createOscillator(), f = audio.createBiquadFilter(), g = audio.createGain(), dur = 0.07 + Math.random() * 0.06;
 					o.type = 'square'; o.frequency.value = base * (0.9 + Math.random() * 0.35 + (k % 5 === 4 ? 0.25 : 0));
-					f.type = 'bandpass'; f.frequency.value = 700 + Math.random() * 1100; f.Q.value = 2.5;
-					g.gain.setValueAtTime(0.0001, tt); g.gain.exponentialRampToValueAtTime(0.06, tt + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, tt + dur);
+					f.type = 'bandpass'; f.frequency.value = 500 + Math.random() * 500; f.Q.value = 1.5;
+					g.gain.setValueAtTime(0.0001, tt); g.gain.exponentialRampToValueAtTime(0.028, tt + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, tt + dur);
 					o.connect(f); f.connect(g); g.connect(d); o.start(tt); o.stop(tt + dur + 0.02);
 					tt += dur + (k % 6 === 5 ? 0.22 : 0.02);
 				}
 			}, 7, 13);
 			// o jingle do telão da gueixa: uma frase de koto na escala japonesa, bem longe
 			repetir(function () {
-				var d = noLonge(0.8), t = audio.currentTime + 0.1, ESC = [0, 2, 3, 7, 8, 12, 14], frase = [0, 2, 4, 3, 1, 2, 0];
-				frase.forEach(function (i, k) { nota1(d, 'triangle', 392 * Math.pow(2, ESC[i] / 12), t + k * 0.22, 0.9, 0.06); nota1(d, 'sine', 784 * Math.pow(2, ESC[i] / 12), t + k * 0.22, 0.3, 0.015); });
+				var d = noLonge(0.8), t = audio.currentTime + 0.1, ESC = [0, 3, 5, 7, 10, 12, 15], frase = [0, 2, 4, 3, 1, 2, 0]; /* (Lá menor pentatônica: combina com a música) */
+				frase.forEach(function (i, k) { nota1(d, 'triangle', 440 * Math.pow(2, ESC[i] / 12), t + k * 0.22, 0.9, 0.05); nota1(d, 'sine', 880 * Math.pow(2, ESC[i] / 12), t + k * 0.22, 0.3, 0.012); });
 			}, 18, 28);
 			// buzinas de carros voadores presos no trânsito lá em cima
-			repetir(function () { var d = noLonge(0.7), t = audio.currentTime; nota1(d, 'square', 330, t, 0.25, 0.03); nota1(d, 'square', 415, t, 0.25, 0.02); if (Math.random() < 0.5) { nota1(d, 'square', 330, t + 0.35, 0.4, 0.03); nota1(d, 'square', 415, t + 0.35, 0.4, 0.02); } }, 9, 17);
+			repetir(function () { var d = noLonge(0.7), t = audio.currentTime; nota1(d, 'square', 330, t, 0.25, 0.018); nota1(d, 'square', 392, t, 0.25, 0.012); if (Math.random() < 0.5) { nota1(d, 'square', 330, t + 0.35, 0.4, 0.018); nota1(d, 'square', 392, t + 0.35, 0.4, 0.012); } }, 9, 17);
 			// o sininho de vento da barraca de lámen, balançando com a chuva
-			repetir(function () { var t = audio.currentTime; [2093, 2637, 3136].forEach(function (f, i) { if (Math.random() < 0.7) nota1(bus, 'sine', f, t + i * 0.12 + Math.random() * 0.05, 1.6, 0.012); }); }, 11, 19);
+			repetir(function () { var t = audio.currentTime; [1760, 2093, 2637].forEach(function (f, i) { if (Math.random() < 0.7) nota1(bus, 'sine', f, t + i * 0.12 + Math.random() * 0.05, 1.6, 0.012); }); }, 11, 19);
 			// e o zumbido elétrico dos letreiros de neon
-			zumbido(120, 0.0035, 'sawtooth'); zumbido(240, 0.0015, 'square');
+			zumbido(110, 0.003, 'sawtooth'); zumbido(220, 0.0012, 'square');
 		} else if (tipo === 'hangar') {
 			chiado(audio.currentTime, 30, 0.05, 220, 0.4, null, bus);
 			zumbido(48, 0.06); zumbido(96, 0.015, 'triangle');
