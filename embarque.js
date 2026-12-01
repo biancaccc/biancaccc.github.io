@@ -517,6 +517,24 @@
 	};
 	// o som de fundo de cada lugar: a recepção (gente balbuciando, teclados, bipes de senha,
 	// ar-condicionado), o hangar (vento, motores ao longe, ferramentas) e dentro da nave (zumbidos)
+	// a voz da gueixa no anúncio: a voz japonesa do próprio aparelho (speechSynthesis), baixinha e
+	// devagar. Sem voz japonesa instalada, ela fica só no "plim" (nunca fala com sotaque errado)
+	var gueixaFalando = false;
+	function vozJaponesa() {
+		if (!window.speechSynthesis) return null;
+		var vs = window.speechSynthesis.getVoices().filter(function (x) { return /^ja/i.test(x.lang); });
+		var fem = vs.filter(function (x) { return /kyoko|o-ren|haruka|nanami|ayumi|sayaka|female|女性/i.test(x.name); });
+		return fem[0] || vs[0] || null;
+	}
+	if (window.speechSynthesis) { window.speechSynthesis.getVoices(); window.speechSynthesis.onvoiceschanged = function () {}; }
+	function falaGueixa() {
+		var voz = vozJaponesa(); if (!voz || !somLigado || calmo) return;
+		var u = new SpeechSynthesisUtterance('星のお茶。　おいしい。');
+		u.voice = voz; u.lang = voz.lang; u.rate = 0.82; u.pitch = 1.2; u.volume = 0.32;
+		u.onstart = function () { gueixaFalando = true; }; u.onend = u.onerror = function () { gueixaFalando = false; };
+		try { window.speechSynthesis.cancel(); window.speechSynthesis.speak(u); } catch (e) {}
+	}
+	function calarGueixa() { gueixaFalando = false; try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {} }
 	function ligarAmbiente(tipo) {
 		if (!audio) return;
 		if (MUSICA_DE[tipo]) tocarMusica(MUSICA_DE[tipo]);
@@ -565,20 +583,20 @@
 				return g;
 			}
 			function nota1(dest, tp, f, t0, dur, vol) { var o = audio.createOscillator(), g = audio.createGain(); o.type = tp; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); o.connect(g); g.connect(dest); o.start(t0); o.stop(t0 + dur + 0.05); }
-			// uma propaganda falando de um telão: o "plim-plim-plom" e uma voz animada, abafada e com eco
-			repetir(function () {
-				var d = noLonge(0.9), t = audio.currentTime + 0.1, base = 280 + Math.random() * 120;
-				[0, 3, 7, 12].forEach(function (s, i) { nota1(d, 'sine', 440 * Math.pow(2, s / 12), t + i * 0.13, 0.5, 0.045); }); /* (Lá, Dó, Mi, Lá: as notas da música) */
-				var n = 14 + Math.floor(Math.random() * 10), tt = t + 0.7;
-				for (var k = 0; k < n; k++) {
-					var o = audio.createOscillator(), f = audio.createBiquadFilter(), g = audio.createGain(), dur = 0.07 + Math.random() * 0.06;
-					o.type = 'square'; o.frequency.value = base * (0.9 + Math.random() * 0.35 + (k % 5 === 4 ? 0.25 : 0));
-					f.type = 'bandpass'; f.frequency.value = 500 + Math.random() * 500; f.Q.value = 1.5;
-					g.gain.setValueAtTime(0.0001, tt); g.gain.exponentialRampToValueAtTime(0.028, tt + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, tt + dur);
-					o.connect(f); f.connect(g); g.connect(d); o.start(tt); o.stop(tt + dur + 0.02);
-					tt += dur + (k % 6 === 5 ? 0.22 : 0.02);
+			// a propaganda do telão da gueixa: a cada duas voltas do anúncio (18 s), um "plim-plim-plom"
+			// baixinho quando ela termina o gole e, no sorriso, a voz dela: "Hoshi no ocha… oishii"
+			// ("o chá das estrelas… que delícia"), em japonês, devagar e baixinho, de fundo
+			var voltaAnuncio = -1;
+			(function anuncio() {
+				var tc = (performance.now() - inicioCena) / 1000, ciclo = (((tc - GUEIXA_DESL) % 9) + 9) % 9, volta = Math.floor((tc - GUEIXA_DESL) / 9);
+				if (ciclo > 6.9 && ciclo < 7.3 && volta !== voltaAnuncio && volta % 2 === 0) {
+					voltaAnuncio = volta;
+					var d = noLonge(0.7), t = audio.currentTime + 0.05;
+					[0, 3, 7, 12].forEach(function (s, i) { nota1(d, 'sine', 440 * Math.pow(2, s / 12), t + i * 0.13, 0.5, 0.03); });
+					falaGueixa();
 				}
-			}, 7, 13);
+				timers.push(setTimeout(anuncio, 200));
+			})();
 			// o jingle do telão da gueixa: uma frase de koto na escala japonesa, bem longe
 			repetir(function () {
 				var d = noLonge(0.8), t = audio.currentTime + 0.1, ESC = [0, 3, 5, 7, 10, 12, 15], frase = [0, 2, 4, 3, 1, 2, 0]; /* (Lá menor pentatônica: combina com a música) */
@@ -603,7 +621,7 @@
 			repetir(function () { tom('sine', 1980, audio.currentTime, 0.05, 0.015); }, 1.5, 3);
 		}
 		ambiente = { tipo: tipo, parar: function () {
-			timers.forEach(clearTimeout); bus.gain.setTargetAtTime(0, audio.currentTime, 0.3);
+			timers.forEach(clearTimeout); calarGueixa(); bus.gain.setTargetAtTime(0, audio.currentTime, 0.3);
 			setTimeout(function () { fontes.forEach(function (o) { try { o.stop(); } catch (e) {} }); bus.disconnect(); }, 1500);
 		} };
 	}
@@ -1985,7 +2003,8 @@
 			R(c, ox - 3, y + 32, 6, 1, '#1a0a14'); // a sobrancelha
 		});
 		// a boca vermelha (sorri quando toma o chá)
-		if (sorri) { R(c, cx - 3, y + 46, 6, 1, '#e8243a'); P(c, cx - 4, y + 45, '#e8243a'); P(c, cx + 3, y + 45, '#e8243a'); }
+		if (gueixaFalando && !levanta) { var abre = Math.floor(t * 9) % 3; R(c, cx - 2, y + 45, 4, 1 + (abre ? 1 : 0), '#e8243a'); if (abre === 1) R(c, cx - 1, y + 46, 2, 1, '#5a0a1a'); } /* (falando: a boca abre e fecha) */
+		else if (sorri) { R(c, cx - 3, y + 46, 6, 1, '#e8243a'); P(c, cx - 4, y + 45, '#e8243a'); P(c, cx + 3, y + 45, '#e8243a'); }
 		else if (!levanta) { R(c, cx - 2, y + 45, 4, 2, '#e8243a'); P(c, cx, y + 45, '#ff7a8a'); }
 		// o chá: o braço entra pela manga larga do quimono segurando a tigela (chawan) com o chá verde
 		// fumegando; a tigela sobe até a boca e inclina no gole (ela fecha os olhos), depois desce
@@ -4141,7 +4160,7 @@
 	function terminar(saltar) {
 		geracao++;
 		if (saltar === true) { var iniciar = document.getElementById('iniciar'); if (iniciar) setTimeout(function () { iniciar.click(); }, 50); }
-		desligarAmbiente();
+		desligarAmbiente(); calarGueixa();
 		try { localStorage.setItem('embarqueFeito', '1'); } catch (e) {}
 		if (forcar && history.replaceState) history.replaceState(null, '', location.pathname + location.hash);
 		raiz.classList.add('saindo');
@@ -4153,6 +4172,7 @@
 		somLigado = !somLigado;
 		botaoSom.setAttribute('aria-pressed', somLigado ? 'true' : 'false');
 		if (mestre) mestre.gain.value = somLigado ? 0.5 : 0;
+		if (!somLigado) calarGueixa();
 	});
 
 	window.Embarque = { irPara: irPara, terminar: terminar };
