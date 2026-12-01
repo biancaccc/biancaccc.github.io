@@ -616,12 +616,15 @@
 		var forma = estilo.forma;
 		// pressão da mão: a tinta sai mais forte de um lado do carimbo
 		var lado = sorte(9, 9, s) * Math.PI * 2, px0 = Math.cos(lado), py0 = Math.sin(lado);
-		function pinta(x, y, fraco) {
+		/* (o brasão da capa é estampado em dourado, sem falhas; e as letrinhas de 3 pixels nunca
+		   perdem pixel, senão ficam ilegíveis: "firme") */
+		var semFalha = d.id === 'brasao';
+		function pinta(x, y, fraco, firme) {
 			x = Math.round(x); y = Math.round(y);
 			if (x < 0 || y < 0 || x >= T || y >= T) return;
 			var a = sorte(x, y, s);
 			var pressao = 0.7 + 0.3 * (((x - C) * px0 + (y - C) * py0) / C * 0.5 + 0.5);
-			if (a < 0.08 + (1 - pressao) * 0.25) return; // falhas da tinta
+			if (!semFalha && !firme && a < 0.08 + (1 - pressao) * 0.25) return; /* falhas da tinta */
 			var k = (y * T + x) * 4;
 			px[k] = r; px[k + 1] = g; px[k + 2] = b;
 			px[k + 3] = Math.max(px[k + 3], Math.round(255 * pressao * (fraco ? 0.55 : 1) * (a < 0.26 ? 0.72 : 1)));
@@ -630,7 +633,7 @@
 			var largura = str.length * 4 - 1, x0 = Math.round(C - largura / 2);
 			str.split('').forEach(function (l, n) {
 				var gl = LETRAS[l]; if (!gl) return;
-				gl.forEach(function (linha, y) { for (var x = 0; x < 3; x++) if (linha[x] === '#') pinta(x0 + n * 4 + x, cy + y); });
+				gl.forEach(function (linha, y) { for (var x = 0; x < 3; x++) if (linha[x] === '#') pinta(x0 + n * 4 + x, cy + y, false, true); });
 			});
 			return [x0, x0 + largura];
 		}

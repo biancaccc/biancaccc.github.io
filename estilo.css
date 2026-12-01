@@ -4690,3 +4690,44 @@ html.aproximando, html.aproximando body { overflow: hidden; }
 
 /* o crédito de uma foto usada como base de uma pixel art (página da Lua) */
 .rodape .rodape-credito { margin-top: 8px; font-size: 12px; opacity: 0.8; }
+
+/* no sistema solar, no celular, o aviso do carimbo aparece em cima (embaixo ficam os nomes dos planetas) */
+@media (max-width: 700px) {
+	body.pagina-inicial .carimbo-novo:not(.conquista-nova) { top: 12px; bottom: auto; }
+}
+/* quiz no celular: as respostas uma embaixo da outra, todas da mesma largura e alinhadas à esquerda */
+@media (max-width: 700px) {
+	.quiz-pergunta button { display: block; width: 100%; margin: 0 0 8px; text-align: left; }
+}
+
+/* ---------- Ajustes finais do topo da Via Láctea no celular ---------- */
+/* o passaporte fica compacto (só o livrinho e a contagem), num cantinho que não encosta no título;
+   o "ver a decolagem de novo", a nota do mapa e a escolha da escala descem um pouquinho para não
+   encostarem no subtítulo */
+@media (max-width: 700px) {
+	.botao-passaporte { top: 20px; right: 16px; }
+	.botao-passaporte .bp-texto { display: none; }
+	.galaxia .rever { top: 128px; }
+	.nota-mapa { top: 160px; }
+	.escala { top: 204px; }
+}
+@media (max-width: 360px) {
+	.galaxia-topo h1 { font-size: 30px; }
+	.galaxia-topo .hud-rotulo { font-size: 11px; letter-spacing: 0.16em; }
+	.galaxia-topo p:last-child { font-size: 14px; }
+	.nota-mapa { font-size: 10px; }
+}
+/* o menu que rola de lado: as pontas esmaecem quando tem mais link escondido para lá */
+.menu.mais-dir { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+.menu.mais-esq { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px); mask-image: linear-gradient(90deg, transparent, #000 36px); }
+.menu.mais-esq.mais-dir { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+/* no celular, a marca do topo fica só com o símbolo: sobra espaço para o menu dos planetas
+   (o nome continua lá para os leitores de tela) */
+@media (max-width: 520px) {
+	.topo .marca { font-size: 0; gap: 0; }
+	.topo .marca-simbolo { width: 26px; height: 26px; }
+	.topo { gap: 12px; padding: 10px 14px; }
+}
+/* o brasão da capa do passaporte em escala inteira (2 x): as letrinhas de 3 pixels ficam nítidas */
+.pp-capa-emblema .pp-capa-brasao { width: 144px; max-width: 100%; }
+.pp-capa-frente:hover .pp-capa-emblema .pp-capa-brasao { transform: none; }

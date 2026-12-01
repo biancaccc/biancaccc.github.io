@@ -927,7 +927,7 @@ Object.assign(window.VISUAIS_DADOS, {
 			['1609', 'Galileu aponta uma luneta para a Lua e vê montanhas e crateras.'],
 			['1959', 'A sonda soviética Luna 3 fotografa o lado oculto da Lua.'],
 			['1969', 'A Apollo 11 pousa: Neil Armstrong e Buzz Aldrin andam na Lua.'],
-			['1972', 'A Apollo 17 é a última missão a levar pessoas à Lua até hoje.'],
+			['1972', 'A Apollo 17 é, até hoje, a última missão a pousar pessoas na Lua.'],
 			['2019', 'A sonda chinesa Chang\'e 4 faz o primeiro pouso no lado oculto.']
 		],
 		calculadoras: {

@@ -136,3 +136,41 @@
 		document.head.appendChild(icone);
 	} catch (e) {}
 })();
+
+// Em telas de toque não tem mouse: as dicas "passe o mouse" viram "toque" (depois que o idioma já
+// trocou os textos da página)
+(function () {
+	if (!window.matchMedia || !window.matchMedia('(hover: none)').matches) return;
+	var TROCAS = [
+		['Passe o mouse em um planeta ou num nome para ver o que tem de especial. Nos planetas com luas, clique para se aproximar.', 'Toque em um planeta ou num nome para ver o que tem de especial. Nos planetas com luas, a nave se aproxima.'],
+		['Passe o mouse para ampliar', 'Toque para ampliar'],
+		['Hover to zoom in', 'Tap to zoom in']
+	];
+	function trocar() {
+		[].forEach.call(document.querySelectorAll('.info-vazio, figcaption'), function (el) {
+			var t = el.textContent.trim();
+			TROCAS.forEach(function (tr) { if (t === tr[0]) el.textContent = tr[1]; });
+			if (/^Hover over a planet or a name/.test(t)) el.textContent = 'Tap a planet or a name to see what makes it special. On planets with moons, the ship flies closer.';
+		});
+	}
+	window.addEventListener('load', function () { setTimeout(trocar, 0); });
+})();
+
+// O menu de cima, no celular, é uma faixa que rola de lado: ela já começa mostrando a página atual
+// (ou o planeta-pai, nas luas), e as pontas ficam esmaecidas quando tem mais coisa para lá
+(function () {
+	function ajustar() {
+		var menu = document.querySelector('.topo .menu'); if (!menu) return;
+		var atual = menu.querySelector('a[aria-current="page"], a.menu-pai');
+		if (atual && menu.scrollWidth > menu.clientWidth + 2) menu.scrollLeft = atual.offsetLeft - menu.offsetLeft - (menu.clientWidth - atual.offsetWidth) / 2;
+		function pontas() {
+			menu.classList.toggle('mais-esq', menu.scrollLeft > 4);
+			menu.classList.toggle('mais-dir', menu.scrollLeft + menu.clientWidth < menu.scrollWidth - 4);
+		}
+		pontas();
+		menu.addEventListener('scroll', pontas, { passive: true });
+		window.addEventListener('resize', pontas);
+	}
+	/* (depois que as fontes e os outros scripts terminam: aí as larguras dos links já são as de verdade) */
+	window.addEventListener('load', function () { setTimeout(ajustar, 50); });
+})();

@@ -1802,7 +1802,7 @@
 				for (var gp = 0; gp < compr; gp++) { c.globalAlpha = forte * (1 - gp / (compr + 1)) * (gp === 0 ? 1.4 : 1); P(c, Math.round(gxx + gyy * 0.18 - gp * 0.36), Math.round(gyy - gp * 2), '#c8dcff'); }
 			}
 			for (var sp = 0; sp < 12; sp++) {
-				var ciclo = (t * 1.5 + sp * 0.37) % 1, spx = ((ruido(sp, Math.floor(t * 1.5 + sp * 0.37)) * W) - OX), spy = 228 + ruido(sp + 9, Math.floor(t * 1.5 + sp * 0.37)) * 40;
+				var ciclo = (((t * 1.5 + sp * 0.37) % 1) + 1) % 1, /* (sempre de 0 a 1, mesmo com t negativo no comecinho) */ spx = ((ruido(sp, Math.floor(t * 1.5 + sp * 0.37)) * W) - OX), spy = 228 + ruido(sp + 9, Math.floor(t * 1.5 + sp * 0.37)) * 40;
 				c.globalAlpha = (1 - ciclo) * 0.5; c.strokeStyle = '#b8d0ff'; c.beginPath(); c.ellipse(spx, spy, 1 + ciclo * 5, 0.5 + ciclo * 1.5, 0, 0, Math.PI * 2); c.stroke();
 			}
 			c.globalAlpha = 1;

@@ -859,7 +859,7 @@
 	"Galileu aponta uma luneta para a Lua e vê montanhas e crateras.": "Galileo points a telescope at the Moon and sees mountains and craters.",
 	"A sonda soviética Luna 3 fotografa o lado oculto da Lua.": "The Soviet probe Luna 3 photographs the far side of the Moon.",
 	"A Apollo 11 pousa: Neil Armstrong e Buzz Aldrin andam na Lua.": "Apollo 11 lands: Neil Armstrong and Buzz Aldrin walk on the Moon.",
-	"A Apollo 17 é a última missão a levar pessoas à Lua até hoje.": "Apollo 17 is the last mission to carry people to the Moon so far.",
+	"A Apollo 17 é, até hoje, a última missão a pousar pessoas na Lua.": "Apollo 17 is, to this day, the last mission to land people on the Moon.",
 	"A sonda chinesa Chang'e 4 faz o primeiro pouso no lado oculto.": "China's Chang'e 4 probe makes the first landing on the far side.",
 	"Por que vemos sempre o mesmo lado da Lua?": "Why do we always see the same side of the Moon?",
 	"Porque ela não gira": "Because it does not spin",
