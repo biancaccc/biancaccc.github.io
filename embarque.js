@@ -1845,6 +1845,12 @@
 					esc.appendChild(bi);
 				});
 				camada.appendChild(esc);
+				/* e, embaixo de tudo, os créditos (só nesta tela de início) */
+				var cr = document.createElement('p');
+				cr.className = 'emb-credito';
+				cr.innerHTML = T('Criação e pixel art', 'Created and illustrated by') + ' <b>Bianca Cardador</b> · 2026';
+				pos(cr, 240, 236);
+				camada.appendChild(cr);
 			}, calmo || !CREDITOS ? 0 : 5000);
 			function comecar() {
 				iniciarAudio();

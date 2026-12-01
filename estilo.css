@@ -4731,3 +4731,33 @@ html.aproximando, html.aproximando body { overflow: hidden; }
 /* o brasão da capa do passaporte em escala inteira (2 x): as letrinhas de 3 pixels ficam nítidas */
 .pp-capa-emblema .pp-capa-brasao { width: 144px; max-width: 100%; }
 .pp-capa-frente:hover .pp-capa-emblema .pp-capa-brasao { transform: none; }
+
+/* os créditos na capa e na tela de início do embarque: uma linha discreta, com o nome em dourado */
+.intro-credito {
+	position: absolute;
+	left: 16px;
+	right: 16px;
+	bottom: 62px;
+	margin: 0;
+	text-align: center; /* (sem transform: a animação de surgir usa o transform) */
+	font: 10px/1.4 Silkscreen, monospace;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	white-space: nowrap;
+	color: rgba(205, 230, 255, 0.55);
+	animation: surgir 1s ease 1s both;
+}
+.intro-credito b, .emb-credito b { font-weight: 400; color: #e8c46a; }
+.intro-credito i { font-style: normal; color: rgba(232, 196, 106, 0.6); }
+/* na capa, essa linha substitui o "por Bianca Cardador" do pé da página */
+body:has(.intro:not([hidden])) .credito-autora { display: none; }
+@media (max-width: 700px) { .intro-credito { bottom: 76px; font-size: 9px; letter-spacing: 0.06em; white-space: normal; } }
+.emb-credito {
+	transform: translateX(-50%);
+	margin: 0;
+	font: 1.6cqh/1 Silkscreen, monospace;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	white-space: nowrap;
+	color: rgba(205, 230, 255, 0.55);
+}
