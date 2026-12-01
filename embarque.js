@@ -583,13 +583,13 @@
 				return g;
 			}
 			function nota1(dest, tp, f, t0, dur, vol) { var o = audio.createOscillator(), g = audio.createGain(); o.type = tp; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); o.connect(g); g.connect(dest); o.start(t0); o.stop(t0 + dur + 0.05); }
-			// a propaganda do telão da gueixa: a cada duas voltas do anúncio (18 s), um "plim-plim-plom"
+			// a propaganda do telão da gueixa: a cada cinco voltas do anúncio (45 s), um "plim-plim-plom"
 			// baixinho quando ela termina o gole e, no sorriso, a voz dela: "Hoshi no ocha… oishii"
 			// ("o chá das estrelas… que delícia"), em japonês, devagar e baixinho, de fundo
 			var voltaAnuncio = -1;
 			(function anuncio() {
 				var tc = (performance.now() - inicioCena) / 1000, ciclo = (((tc - GUEIXA_DESL) % 9) + 9) % 9, volta = Math.floor((tc - GUEIXA_DESL) / 9);
-				if (ciclo > 6.9 && ciclo < 7.3 && volta !== voltaAnuncio && volta % 2 === 0) {
+				if (ciclo > 6.9 && ciclo < 7.3 && volta !== voltaAnuncio && volta % 5 === 0) { /* (a cada 5 voltas: uma vez a cada 45 s) */
 					voltaAnuncio = volta;
 					var d = noLonge(0.7), t = audio.currentTime + 0.05;
 					[0, 3, 7, 12].forEach(function (s, i) { nota1(d, 'sine', 440 * Math.pow(2, s / 12), t + i * 0.13, 0.5, 0.03); });
