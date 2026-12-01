@@ -673,6 +673,12 @@
 	function reposicionar() { [].forEach.call(camada.children, function (el) { if (el.dataset.x) pos(el, +el.dataset.x, +el.dataset.y, el.dataset.w ? +el.dataset.w : 0); }); }
 	function limpar() { camada.innerHTML = ''; }
 	// o balão de fala do atendente, pequeno, no canto de cima à direita: cada letra faz um blip
+	// a fonte pixel dos cards (Silkscreen) vem da internet: os cards esperam ela carregar (no máximo
+	// 2,5 s; a decolagem e a recepção usam a mesma), para nunca aparecerem primeiro na fonte reserva do navegador e trocarem no meio da fala
+	var fontePronta = (document.fonts && document.fonts.load) ? Promise.race([
+		Promise.all([document.fonts.load('16px Silkscreen'), document.fonts.load('bold 16px Silkscreen')]).catch(function () {}),
+		new Promise(function (ok) { setTimeout(ok, 2500); })
+	]) : Promise.resolve();
 	function falar(frase, voz, quem) {
 		var b = document.createElement('div');
 		b.className = 'emb-balao';
@@ -681,15 +687,17 @@
 		camada.appendChild(b);
 		var alvo = b.lastChild, i = 0;
 		falando = true;
+		b.style.visibility = 'hidden';
 		return new Promise(function (pronto) {
-			(function letra() {
+			fontePronta.then(function () { b.style.visibility = ''; letra(); });
+			function letra() {
 				if (!b.isConnected) return; // a cena mudou: a conversa acaba aqui
 				if (i >= frase.length) { falando = false; return pronto(b); }
 				var ch = frase[i++];
 				alvo.textContent += ch;
 				if (/[\wÀ-ú]/.test(ch) && i % 2) blip(voz || 440);
 				setTimeout(letra, calmo ? 0 : /[,.!?…]/.test(ch) ? 170 : 45);
-			})();
+			}
 		});
 	}
 	function legenda(txt, x, y) { var l = document.createElement('div'); l.className = 'emb-legenda'; pos(l, x, y); l.innerHTML = txt; camada.appendChild(l); return l; }

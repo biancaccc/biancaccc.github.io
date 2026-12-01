@@ -4075,7 +4075,7 @@ body.embarcando { overflow: hidden; }
 .emb-balao {
 	transform: translateX(-100%);
 	width: max-content;
-	max-width: 32cqw;
+	max-width: 38cqw; /* (igual ao balão das chegadas: o mesmo card em todo lugar) */
 	padding: 1cqh 1.4cqh 1.1cqh;
 	font: 1.9cqh/1.4 Silkscreen, monospace;
 	color: #1b1430;

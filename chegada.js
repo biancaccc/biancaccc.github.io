@@ -654,7 +654,7 @@
 	// o posto da alfândega: uma cúpula pressurizada com a câmara de ar e a placa. Fica numa imagem só
 	// dela (100 x 64, com o pé da cúpula em 50, 40), presa no chão em (330, HOR + 30), e sobe junto
 	// com o chão durante a descida
-	var posto = null;
+	var posto = null, POSTO_X = 372; /* (à direita da haste da janela: a placa não fica cortada) */
 	function fazerPosto() {
 		return paraCanvas(pintar(new Pintura(100, 64, 0), function () {
 			var ax = 50, ay = 40;
@@ -997,7 +997,7 @@
 		c.fillStyle = '#0a1430'; c.beginPath(); c.arc(cx, cy - 4, 30, 0, Math.PI * 2); c.fill();
 		if (aberta) { c.save(); c.beginPath(); c.arc(cx, cy - 4, 30, 0, Math.PI * 2); c.clip(); desenharAgente(c, t, cx, cy + 4, 1); c.restore(); }
 		c.strokeStyle = 'rgba(255,255,255,0.25)'; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy - 4, 26, Math.PI * 1.1, Math.PI * 1.5); c.stroke();
-		R(c, cx - 26, cy + 30, 52, 9, '#101a4a'); R(c, cx - 26, cy + 30, 52, 1, '#e8c46a'); texto3(c, 'ALFÂNDEGA', cx, cy + 32, 1, '#e8c46a', true);
+		/* (sem placa na escotilha: o aro do meio da janela da cabine cobria o nome; o painel e o balão já dizem "Alfândega") */
 		var corLuz = m === 'farol' ? ['#4a8aff', 'rgba(80,140,255,0.9)'] : m === 'escudo' ? ['#ffd36a', 'rgba(255,210,100,0.9)'] : ['#ff4a4a', 'rgba(255,80,80,0.9)'];
 		[[-70, -40], [70, -40], [-70, 40], [70, 40]].forEach(function (q, i) { if (Math.sin(t * 4 + i) > 0) { R(c, cx + q[0] - 2, cy + q[1] - 2, 4, 4, corLuz[0]); brilhoC(c, cx + q[0], cy + q[1], 8, corLuz[1], 0.6); } });
 	}
@@ -1010,6 +1010,12 @@
 	function escurecer(v) { escuro.style.opacity = v; }
 	function corte(f, fn) { escurecer(1); depois(function () { irFase(f); if (fn) fn(); escurecer(0); }, 450); }
 
+	// a fonte pixel dos cards (Silkscreen) vem da internet: os cards esperam ela carregar (no máximo
+	// 2,5 s), para nunca aparecerem primeiro na fonte reserva do navegador e trocarem no meio da fala
+	var fontePronta = (document.fonts && document.fonts.load) ? Promise.race([
+		Promise.all([document.fonts.load('16px Silkscreen'), document.fonts.load('bold 16px Silkscreen')]).catch(function () {}),
+		new Promise(function (ok) { setTimeout(ok, 2500); })
+	]) : Promise.resolve();
 	function balao(frase, quem, voz) {
 		[].forEach.call(camada.querySelectorAll('.chegada-balao'), function (b) { b.remove(); });
 		var b = document.createElement('div');
@@ -1018,14 +1024,16 @@
 		b.firstChild.textContent = quem;
 		camada.appendChild(b);
 		var alvo = b.lastChild, i = 0;
+		b.style.visibility = 'hidden';
 		return new Promise(function (pronto) {
-			(function letra() {
+			fontePronta.then(function () { b.style.visibility = ''; letra(); });
+			function letra() {
 				if (!b.isConnected || fim) return;
 				if (i >= frase.length) return pronto(b);
 				var ch = frase[i++]; alvo.textContent += ch; falaAte = performance.now() + 160;
 				if (/[\wÀ-ú]/.test(ch) && i % 2) blip(voz || 440);
 				setTimeout(letra, /[,.!?:]/.test(ch) ? 150 : 32);
-			})();
+			}
 		});
 	}
 	function botaoFinal() {
@@ -1150,7 +1158,7 @@
 			ctx.save(); ctx.beginPath(); ctx.rect(-OX, 0, W, hyp); ctx.clip(); ctx.drawImage(solo, -OX, oy); ctx.restore();
 			ctx.drawImage(solo, 0, HOR, solo.width, solo.height - HOR, -OX, hyp, W, (solo.height - HOR) * esticar);
 			if (!posto) posto = fazerPosto();
-			ctx.drawImage(posto, 330 - 50, Math.round(hyp + 30 * esticar - 40));
+			ctx.drawImage(posto, POSTO_X - 50, Math.round(hyp + 30 * esticar - 40));
 			if (fase === 'pousado') {
 				// a poeira levantada no toque: no vácuo de Mercúrio ela cai rápido, em Marte fica no ar
 				if (tf < 0.15 && !poeira.length) for (var i = 0; i < 90; i++) poeira.push({ x: 240 + (Math.random() - 0.5) * 60, y: 156, vx: (Math.random() - 0.5) * 160, vy: -Math.random() * 60, r: 1 + Math.random() * 3 });
@@ -1163,14 +1171,14 @@
 				}
 				ctx.globalAlpha = 1;
 				// o agente da alfândega saindo da cúpula e vindo até a nave
-				var andar = Math.min(1, Math.max(0, (tf - 0.8) / 2.2)), ax = 360 - andar * 90, ay = HOR + 34 + oy + andar * 8;
+				var andar = Math.min(1, Math.max(0, (tf - 0.8) / 2.2)), ax = POSTO_X + 30 - andar * 132, ay = HOR + 34 + oy + andar * 8;
 				if (tf > 0.8) { // (o mesmo agente da escotilha, pequenininho, andando pelo chão)
 					var pe = andar < 1 ? Math.floor(t * 6) % 2 : 0;
 					R(ctx, ax - 3, ay - 6 - (pe ? 1 : 0), 2, 6 + (pe ? 1 : 0), '#2a2c34'); R(ctx, ax + 1, ay - 6 - (pe ? 0 : 1), 2, 6 + (pe ? 0 : 1), '#2a2c34');
 					ctx.globalAlpha = 0.3; ctx.fillStyle = '#000000'; ctx.beginPath(); ctx.ellipse(ax, ay, 6, 1.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
 					desenharAgente(ctx, t, ax, ay - 13, 0.36);
 				}
-				if (Math.sin(t * 4) > 0) R(ctx, 334 - 1, HOR + 2 + oy - 22, 2, 2, '#ff4a4a');
+				if (Math.sin(t * 4) > 0) R(ctx, POSTO_X + 4 - 1, HOR + 2 + oy - 22, 2, 2, '#ff4a4a');
 				texto1 = TR('POUSADA', 'LANDED'); texto2 = noVisor;
 			} else { texto1 = TR('DESCENDO', 'DESCENDING'); texto2 = Math.round((1 - kd) * 2000) + ' M'; }
 			// a luz dos motores de pouso refletindo embaixo
